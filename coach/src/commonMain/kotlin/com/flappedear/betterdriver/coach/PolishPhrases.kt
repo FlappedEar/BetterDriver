@@ -7,8 +7,10 @@ import kotlin.math.roundToInt
 /**
  * What the coach says in Polish (FBBD-245): the same phrases as [Phrases], with the same numbers, in
  * the same order, worded as Arek picked on the UI review page, round 24: corners 1 to 10 by their
- * number nouns, "Trójka" (UI-97 B), short phrases with the target first, then the change ("Trójka,
- * hamuj na 100, 10 później", UI-98 A), lap times as bare numbers, "1, 32, 4" (UI-99 B, his note
+ * number nouns, "Trójka" (UI-97 B), short phrases with the change and its unit (FBBD-502): "Trójka,
+ * hamuj 10 metrów później", "Trójka, szybciej w apeksie o 5 kilometrów na godzinę"; the brake point
+ * only when counted to the corner's start: "Trójka, hamuj 10 metrów później, 100 przed zakrętem"; lap
+ * times as bare numbers, "1, 32, 4" (UI-99 B, his note
  * "Jeden, trzydzieści dwa, cztery"). Numbers stay digits, so text-to-speech says them in Polish and
  * the pre-rendered clips ([CueClips]) join them from parts: 150 as "100" "50" ("sto pięćdziesiąt").
  */
@@ -17,27 +19,26 @@ object PolishPhrases : PhraseBook {
     override fun words(a: Advice): String = when (a) {
         is Advice.BrakeLater -> when {
             !a.precise -> "hamuj trochę później"
-            a.at != null -> "hamuj na ${a.at}, ${a.meters} później"
-            else -> "hamuj ${a.meters} ${metres(a.meters)} później"
+            else -> "hamuj ${a.meters} ${metres(a.meters)} później" + beforeTurn(a.at)
         }
         is Advice.BrakeEarlier -> when {
-            a.precise && a.at != null && a.meters != null -> "hamuj na ${a.at}, ${a.meters} wcześniej"
+            a.precise && a.meters != null -> "hamuj ${a.meters} ${metres(a.meters)} wcześniej" + beforeTurn(a.at)
             else -> "hamuj wcześniej"
         }
+        // Arek's words (FBBD-502): "szybciej w apeksie o 10 km/h"; the apex speed itself stays on the line.
         is Advice.CarrySpeed -> when {
             !a.precise -> "trochę więcej prędkości"
-            a.goalKmh != null -> "${a.goalKmh} w apeksie, ${a.kmh} więcej"
-            else -> "${a.kmh} więcej"
+            else -> "szybciej w apeksie o ${a.kmh} ${kilometres(a.kmh)} na godzinę"
         }
-        // UI-168 B, UI-169 C: "Jedynka, ciaśniej w apeksie", "Jedynka, gaz 5 za apeksem".
+        // UI-168 B, UI-169 C: "Jedynka, ciaśniej w apeksie", "Jedynka, gaz 5 metrów za apeksem".
         is Advice.Line -> if (a.tighterMeters >= 0) "ciaśniej w apeksie" else "szerzej w apeksie"
         is Advice.Throttle -> {
             val after = a.afterApex
             when {
                 !a.precise || after == null -> if (a.earlierMeters >= 0) "gaz wcześniej" else "gaz później"
                 after == 0 -> "gaz w apeksie"
-                after > 0 -> "gaz $after za apeksem"
-                else -> "gaz ${-after} przed apeksem"
+                after > 0 -> "gaz $after ${metres(after)} za apeksem"
+                else -> "gaz ${-after} ${metres(-after)} przed apeksem"
             }
         }
         // Round 54 (FBBD-321): UI-270 B "Szóstka, uciekł przód, wolniej na wejściu", UI-271 B, UI-272 A.
@@ -46,38 +47,42 @@ object PolishPhrases : PhraseBook {
             SteerAdvice.More -> "szeroko, mocniej skręć"
             SteerAdvice.Smoother -> "jeden płynny ruch"
             SteerAdvice.Oversteer -> "uciekł tył, łagodniej z gazem"
-            is SteerAdvice.OpenEarlier -> if (a.precise) "prostuj ${w.meters} wcześniej" else "prostuj wcześniej"
+            is SteerAdvice.OpenEarlier ->
+                if (a.precise) "prostuj ${w.meters} ${metres(w.meters)} wcześniej" else "prostuj wcześniej"
         }
-        // Round 56 (FBBD-326): UI-279 A "Siódemka, hamuj na 80, dwójka".
+        // Round 56 (FBBD-326): UI-279 A "Siódemka, hamuj 10 metrów później, dwójka".
         is Advice.Gear -> gearWord(a.gear)
         // Ćwiczenie trenera (FBBD-418).
         is Advice.BrakeToThrottle -> "z hamulca na gaz"
     }
+
+    /** ", 100 przed zakrętem": the brake point counted to the corner's start, when there is one (FBBD-242). */
+    private fun beforeTurn(at: Int?): String = at?.let { ", $it przed zakrętem" } ?: ""
 
     private fun gearWord(gear: Int): String =
         listOf("jedynka", "dwójka", "trójka", "czwórka", "piątka", "szóstka").getOrElse(gear - 1) { "bieg $gear" }
 
     override fun shortCorner(cue: Cue): String? {
         val a = cue.advice
-        val target = if (a != null && cue.also != null) shortTarget(a) ?: words(a) else shortTarget(a)
+        val change = when {
+            a != null && cue.also != null -> words(shortChange(a) ?: a)
+            // The apex speed with its unit is long to say: on a short straight, without the number.
+            a is Advice.CarrySpeed && a.precise -> "więcej prędkości"
+            else -> shortChange(a)?.let { words(it) }
+        }
         val heard = cue.heardTurn
-        if (target == null || heard == null) return null
-        return "${turn(heard, cue.turnName)}, $target".takeIf { it != cue.text }
-    }
-
-    private fun shortTarget(a: Advice?): String? = when {
-        a == null || !a.precise -> null
-        a is Advice.BrakeLater && a.at != null -> "hamuj na ${a.at}"
-        a is Advice.BrakeEarlier && a.at != null -> "hamuj na ${a.at}"
-        a is Advice.CarrySpeed && a.goalKmh != null -> "${a.goalKmh} w apeksie"
-        else -> null
+        if (change == null || heard == null) return null
+        return "${turn(heard, cue.turnName)}, $change".takeIf { it != cue.text }
     }
 
     override fun line(a: Advice): String? = when {
         !a.precise -> null
-        a is Advice.BrakeLater && a.at != null -> "Hamuj na ${a.at} m · ${a.meters} później"
-        a is Advice.BrakeEarlier && a.at != null && a.meters != null -> "Hamuj na ${a.at} m · ${a.meters} wcześniej"
-        a is Advice.CarrySpeed && a.goalKmh != null -> "${a.goalKmh} km/h w apeksie · ${a.kmh} więcej"
+        a is Advice.BrakeLater -> a.at?.let { "Hamuj $it m przed zakrętem · ${a.meters} m później" }
+            ?: "Hamuj ${a.meters} m później"
+        a is Advice.BrakeEarlier && a.meters != null ->
+            a.at?.let { "Hamuj $it m przed zakrętem · ${a.meters} m wcześniej" } ?: "Hamuj ${a.meters} m wcześniej"
+        a is Advice.CarrySpeed -> a.goalKmh?.let { "$it km/h w apeksie · ${a.kmh} km/h szybciej" }
+            ?: "Szybciej w apeksie o ${a.kmh} km/h"
         a is Advice.Throttle && a.afterApex != null -> when {
             a.afterApex == 0 -> "Gaz w apeksie"
             a.afterApex > 0 -> "Gaz ${a.afterApex} m za apeksem"
@@ -168,6 +173,9 @@ object PolishPhrases : PhraseBook {
             else -> "metrów"
         }
     }
+
+    /** "kilometr", "kilometry" or "kilometrów" after [n], as [metres]. */
+    internal fun kilometres(n: Int): String = "kilo" + metres(n)
 
     private const val Ten = 10
     private const val Hundred = 100

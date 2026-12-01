@@ -1108,7 +1108,7 @@ class CueEngine(
 /**
  * What to ask for at a corner, given the last pass and the fastest one (FBBD-97); null if nothing.
  * With the [corner], the advice also says the target (FBBD-242): where the asked-for brake point is,
- * in metres before the corner ([brakeAnchor]), or the apex speed to reach.
+ * in metres before the corner's start ([brakeAnchor]; none without a start), or the apex speed to reach.
  */
 fun advise(pass: CornerPass, target: CornerPass, corner: Corner? = null): Advice? {
     if (pass.timeMicros - target.timeMicros < MinLossMicros) return null
@@ -1145,15 +1145,18 @@ internal fun brakeLaterTolerance(target: CornerPass): Double =
 
 /**
  * Where a brake point [brakeAt] along the reference path is counted to (FBBD-242, UI-89 A): the
- * start of the corner ([Corner.entryAt]), the point the lap analysis measures braking to; the apex
- * when the corner has no start, or the brake point is not before it.
+ * start of the corner ([Corner.entryAt]), the point the lap analysis measures braking to and the
+ * driver can see. Null when the corner has no start (no track identity), or the brake point is not
+ * before it: then the cue says the change alone (FBBD-502), never a distance to the apex, which the
+ * driver cannot see from the brake point.
  */
-fun brakeAnchor(corner: Corner, brakeAt: Double): Double =
-    corner.entryAt?.takeIf { it - brakeAt >= MetresStep } ?: corner.apexAt
+fun brakeAnchor(corner: Corner, brakeAt: Double): Double? =
+    corner.entryAt?.takeIf { it - brakeAt >= MetresStep }
 
-/** [brakeAt] in metres before [corner] ([brakeAnchor]), to [MetresStep]; null when not before it. */
-private fun metresBefore(corner: Corner, brakeAt: Double): Int? =
-    ((brakeAnchor(corner, brakeAt) - brakeAt) / MetresStep).roundToInt().times(MetresStep).takeIf { it >= MetresStep }
+/** [brakeAt] in metres before [corner]'s start ([brakeAnchor]), to [MetresStep]; null when not before it. */
+private fun metresBefore(corner: Corner, brakeAt: Double): Int? = brakeAnchor(corner, brakeAt)?.let { anchor ->
+    ((anchor - brakeAt) / MetresStep).roundToInt().times(MetresStep).takeIf { it >= MetresStep }
+}
 
 /**
  * Whether [after] moved the way [advice] asked, from [before]: at least half of what was asked. A line

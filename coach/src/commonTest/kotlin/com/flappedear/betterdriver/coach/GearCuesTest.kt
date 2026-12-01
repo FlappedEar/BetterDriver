@@ -13,7 +13,8 @@ import kotlin.test.assertTrue
 
 /**
  * The gear in the corner (FBBD-326), as Arek picked on the UI review page, round 56: the gear said
- * with the brake cue (UI-279 A, "Siódemka, hamuj na 80, dwójka"), driven in M with the paddles (UI-278 A).
+ * with the brake cue (UI-279 A, "Siódemka, hamuj 10 metrów później, 80 przed zakrętem, dwójka"),
+ * driven in M with the paddles (UI-278 A).
  */
 class GearCuesTest {
     private val left =
@@ -40,12 +41,15 @@ class GearCuesTest {
     @Test
     fun `the gear is said with the brake cue - in English and Polish`() {
         val brake = Advice.BrakeLater(10, at = 80)
-        assertEquals("Turn 7, brake at 80, 10 later, second", Phrases.corner(left, brake, Advice.Gear(2)))
+        assertEquals(
+            "Turn 7, brake 10 metres later, 80 before the turn, second",
+            Phrases.corner(left, brake, Advice.Gear(2)),
+        )
         assertEquals("Turn 7, second", Phrases.corner(left, Advice.Gear(2)))
         assertEquals("Second gear", Phrases.line(Advice.Gear(2)))
         assertEquals("Dwójka", PolishPhrases.line(Advice.Gear(2)))
         val pl = PolishPhrases.corner(left, brake, Advice.Gear(2))
-        assertTrue(pl.startsWith("Siódemka, hamuj na 80"), pl)
+        assertTrue(pl.startsWith("Siódemka, hamuj 10 metrów później, 80 przed zakrętem"), pl)
         assertTrue(pl.endsWith(", dwójka"), pl)
         // Pre-rendered voices have every gear.
         (1..6).forEach { g ->
@@ -67,7 +71,8 @@ class GearCuesTest {
         // A pass so fast that 2nd would be near the top of the engine (110 km/h: 7 900 rpm): nothing.
         assertNull(gearChange(pass(110 / 3.6 * 177.0).copy(minKmh = 110.0), 2, gearbox))
         val asked = cornerAdvice(pass(inThird), target, left, 2, gearbox)
-        assertEquals(Advice.BrakeLater(10, at = metresBeforeCorner(110.0)), asked[0])
+        // The corner has no start: the change alone, never a distance to the apex (FBBD-502).
+        assertEquals(Advice.BrakeLater(10), asked[0])
         assertEquals(Advice.Gear(2), asked[1])
         // Not tied to a time lost: the car pulls harder in 2nd however fast the pass was.
         val quick = pass(inThird, time = 5_900_000)
@@ -95,6 +100,4 @@ class GearCuesTest {
         val vague = cue.copy(advice = Advice.Gear(3, precise = false), also = null)
         assertEquals(vague.advice, CoachEvents.parseCue(0, CoachEvents.cueText(vague))?.advice)
     }
-
-    private fun metresBeforeCorner(brakeAt: Double) = ((left.apexAt - brakeAt) / 10).toInt() * 10
 }
