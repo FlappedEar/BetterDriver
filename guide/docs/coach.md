@@ -24,25 +24,29 @@ laps. Back out on the same day, it needs only one.
 
 Corners are named by the lap analysis's numbers ("Turn 3"), counted from the start/finish line,
 the same on every lap and every session. A corner you gave a name in the track editor is said by
-that name instead ("Remus, brake at 100, 10 later"); a named corner's cue is spoken by live
-text-to-speech, as names have no pre-rendered clips. A cue says the target first, then the change,
-with up to two things per cue.
+that name instead ("Remus, brake 10 metres later"); a named corner's cue is spoken by live
+text-to-speech, as names have no pre-rendered clips. A cue says the change from your last pass,
+every number with its unit, with up to two things per cue. The braking point itself is said only
+when it is counted to the corner's start, a place you can see; where a corner has no start, you
+hear the change alone ("Turn 3, brake 10 metres later").
 
 | Cue | Example |
 | --- | --- |
-| Braking point | "Turn 3, brake at 100, 10 later" (metres before the corner's start) |
-| Apex speed | "Turn 3, 60 at the apex, 5 more" (km/h) |
+| Braking point | "Turn 3, brake 10 metres later, 100 before the turn" (the brake point in metres before the corner's start) |
+| Apex speed | "Turn 3, 5 kilometres an hour faster at the apex" (the apex speed to reach is on the coach line) |
 | Line | "Turn 1, tighter at the apex" |
-| Throttle | "Turn 1, throttle 5 after the apex" (needs OBD-II throttle) |
+| Throttle | "Turn 1, throttle 5 metres after the apex" (needs OBD-II throttle) |
 | Steering (FR-S with CAN) | "front slid, slower in", "ran wide, turn in more", "one smooth turn", "rear stepped out, gentler throttle" |
 | Praise | "Turn 3, that worked" when you made the change and the corner got faster; "Turn 3, best yet" when it beat its fastest pass by 0.05 s or more. At most one per lap. |
 | Today's plan | On the out-lap, once: "Today, turns 9, 1 and 4". |
 
-When the straight is too short for the whole cue, you hear the target alone ("Turn 3, brake at
-100"). Numbers from 100 to 999 are said the way track people say them ("1 50", "1 oh 5").
+When the straight is too short for the whole cue, you hear the change alone ("Turn 3, brake 10
+metres later"). An apex speed cue then says what your faster pass did differently: a lower gear
+("Turn 3, third"), the throttle back on earlier ("Turn 3, throttle 10 metres before the apex") or
+straightening earlier; with none of them in the data, "Turn 3, brake less". Numbers from 100 to 999 are said the way track people say them ("1 50", "1 oh 5").
 
-For a car with OBD-II engine speed, the coach can add a gear to the cue: "Turn 7, brake at 80,
-second", where a lower gear pulls clearly harder at that apex speed and still has room to rev.
+For a car with OBD-II engine speed, the coach can add a gear to the cue: "Turn 7, brake 10 metres
+later, second", where a lower gear pulls clearly harder at that apex speed and still has room to rev.
 Gears are found from your own sessions in that car.
 
 Where your best lap already matches its target, the coach can ask for a braking point later
@@ -70,8 +74,8 @@ its result, for example "Braked at 95 m, 10 m later than before" or a green **Pr
 
 ## Voice and language
 
-- **Language**: English or Polski. In Polish every cue is said in Polish ("Trójka, hamuj na 100,
-  10 później"), and the coach line and Coach review follow; the rest of the app stays in English.
+- **Language**: English or Polski. In Polish every cue is said in Polish ("Trójka, hamuj 10 metrów
+  później, 100 przed zakrętem", "Trójka, szybciej w apeksie o 5 kilometrów na godzinę"), and the coach line and Coach review follow; the rest of the app stays in English.
 - **Speech engine**: any text-to-speech engine on the phone, for example SherpaTTS with Piper
   neural voices.
 - **Voice**: lists the chosen engine's offline voices of the chosen language, grouped by accent.

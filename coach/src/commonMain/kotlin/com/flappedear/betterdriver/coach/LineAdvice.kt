@@ -135,7 +135,7 @@ const val MaxAdvicePerCue = 2
  * throttle" against "throttle earlier"). With more than two, the half of the corner that lost more
  * time against [target] is kept: before the apex the entry and the apex, after it the exit, or the
  * apex and the first of the exit. Without the time to the apex on both passes, the first two.
- * The gear ([gearChange], FBBD-326) goes with the entry, as "Turn 7, brake at 80, second" (UI-279 A).
+ * The gear ([gearChange], FBBD-326) goes with the entry, as "Turn 7, brake 10 metres later, second" (UI-279 A).
  * Only advice that passes [keep] is a candidate (FBBD-410: what the last pass still needs), so advice
  * left out never crowds out advice that stays.
  */

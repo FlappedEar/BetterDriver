@@ -972,11 +972,19 @@ class CueEngine(
         return cue
     }
 
-    /** Shorter forms of [cue], shortest said first: its target alone, then each of a cue of two alone. */
+    /**
+     * Shorter forms of [cue], the first that fits is said: for an apex speed cue, what to change for
+     * it ([speedCause], FBBD-502) with its number, then without; its target alone; then each of a cue
+     * of two alone.
+     */
     private fun shorter(cue: Cue): List<Cue> {
         val corner = cue.corner?.let { book?.map?.corners?.getOrNull(it - 1) }
         val second = cue.also
-        return listOfNotNull(
+        val cause = corner?.let { c ->
+            causeOfSpeed(cue, c)?.let { listOf(it, it.withPrecision(false)) }.orEmpty()
+                .map { cue.copy(text = phrases.corner(c, it), advice = it, also = null) }.distinctBy { it.text }
+        }.orEmpty()
+        return cause + listOfNotNull(
             phrases.shortCorner(cue)?.let { cue.copy(text = it, also = null) },
             if (second != null && corner != null) {
                 cue.copy(text = phrases.corner(corner, second), advice = second, also = null)
@@ -984,6 +992,31 @@ class CueEngine(
                 null
             },
         )
+    }
+
+    /** The last lap's pass of corner [i], or when the last lap was cooled down there, the lap before's at race pace. */
+    private fun lastAtPace(b: CornerBook, i: Int, lap: Int): CornerPass? {
+        val recent = b.lastPass[i]?.takeIf { it.lap == lap - 1 }
+        return b.lastAtPace[i]?.takeIf { recent != null && (it === recent || it.lap == lap - 2) }
+    }
+
+    /**
+     * What [cue]'s usual pass did to lose its apex speed ([speedCause]), for a precise [Advice.CarrySpeed]
+     * cue only, and only what the last pass still needs ([stillNeedsCause], FBBD-410).
+     */
+    @Suppress("ReturnCount") // No book, no apex speed cue, or no passes: no cause.
+    private fun causeOfSpeed(cue: Cue, corner: Corner): Advice? {
+        val b = book ?: return null
+        val pass = cue.before
+        val target = cue.target
+        val last = lastAtPace(b, corner.number - 1, cue.lap)
+        val speed = (cue.advice as? Advice.CarrySpeed)?.takeIf { it.precise }
+        if (speed == null || pass == null || target == null) return null
+        if (last == null) return null
+        val planned = b.plannedGear(corner.number - 1)
+        return speedCause(pass, target, corner, planned, gearbox) {
+            stillNeedsCause(it, last, target, corner, planned, gearbox)
+        }
     }
 
     /**
@@ -1045,8 +1078,7 @@ class CueEngine(
         val i = corner.number - 1
         val lap = laps.timer.lapNumber
         // The last lap's pass, or when the last lap was cooled down there, the lap before's at race pace.
-        val recent = b.lastPass[i]?.takeIf { it.lap == lap - 1 }
-        val last = b.lastAtPace[i]?.takeIf { recent != null && (it === recent || it.lap == lap - 2) }
+        val last = lastAtPace(b, i, lap)
         val target = b.confirmed(i)?.takeIf { it !== last }
         exercise?.advice?.let { return exerciseCue(b, corner, now, lap, last, it) }
         if (last == null || target == null || !mayCue(b, corner, lap)) return null
@@ -1108,7 +1140,7 @@ class CueEngine(
 /**
  * What to ask for at a corner, given the last pass and the fastest one (FBBD-97); null if nothing.
  * With the [corner], the advice also says the target (FBBD-242): where the asked-for brake point is,
- * in metres before the corner ([brakeAnchor]), or the apex speed to reach.
+ * in metres before the corner's start ([brakeAnchor]; none without a start), or the apex speed to reach.
  */
 fun advise(pass: CornerPass, target: CornerPass, corner: Corner? = null): Advice? {
     if (pass.timeMicros - target.timeMicros < MinLossMicros) return null
@@ -1145,15 +1177,18 @@ internal fun brakeLaterTolerance(target: CornerPass): Double =
 
 /**
  * Where a brake point [brakeAt] along the reference path is counted to (FBBD-242, UI-89 A): the
- * start of the corner ([Corner.entryAt]), the point the lap analysis measures braking to; the apex
- * when the corner has no start, or the brake point is not before it.
+ * start of the corner ([Corner.entryAt]), the point the lap analysis measures braking to and the
+ * driver can see. Null when the corner has no start (no track identity), or the brake point is not
+ * before it: then the cue says the change alone (FBBD-502), never a distance to the apex, which the
+ * driver cannot see from the brake point.
  */
-fun brakeAnchor(corner: Corner, brakeAt: Double): Double =
-    corner.entryAt?.takeIf { it - brakeAt >= MetresStep } ?: corner.apexAt
+fun brakeAnchor(corner: Corner, brakeAt: Double): Double? =
+    corner.entryAt?.takeIf { it - brakeAt >= MetresStep }
 
-/** [brakeAt] in metres before [corner] ([brakeAnchor]), to [MetresStep]; null when not before it. */
-private fun metresBefore(corner: Corner, brakeAt: Double): Int? =
-    ((brakeAnchor(corner, brakeAt) - brakeAt) / MetresStep).roundToInt().times(MetresStep).takeIf { it >= MetresStep }
+/** [brakeAt] in metres before [corner]'s start ([brakeAnchor]), to [MetresStep]; null when not before it. */
+private fun metresBefore(corner: Corner, brakeAt: Double): Int? = brakeAnchor(corner, brakeAt)?.let { anchor ->
+    ((anchor - brakeAt) / MetresStep).roundToInt().times(MetresStep).takeIf { it >= MetresStep }
+}
 
 /**
  * Whether [after] moved the way [advice] asked, from [before]: at least half of what was asked. A line

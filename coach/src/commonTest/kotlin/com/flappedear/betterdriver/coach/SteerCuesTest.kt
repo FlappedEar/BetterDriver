@@ -56,14 +56,17 @@ class SteerCuesTest {
         assertEquals("Turn 6, rear stepped out, gentler throttle", en(SteerAdvice.Oversteer))
         val throttle = Advice.Throttle(5, afterApex = 5)
         assertEquals(
-            "Turn 6, straighten 10 earlier, throttle 5 after the apex",
+            "Turn 6, straighten 10 metres earlier, throttle 5 metres after the apex",
             en(SteerAdvice.OpenEarlier(10), throttle),
         )
         assertEquals("Szóstka, uciekł przód, wolniej na wejściu", pl(SteerAdvice.Less))
         assertEquals("Szóstka, szeroko, mocniej skręć", pl(SteerAdvice.More))
         assertEquals("Szóstka, jeden płynny ruch", pl(SteerAdvice.Smoother))
         assertEquals("Szóstka, uciekł tył, łagodniej z gazem", pl(SteerAdvice.Oversteer))
-        assertEquals("Szóstka, prostuj 10 wcześniej, gaz 5 za apeksem", pl(SteerAdvice.OpenEarlier(10), throttle))
+        assertEquals(
+            "Szóstka, prostuj 10 metrów wcześniej, gaz 5 metrów za apeksem",
+            pl(SteerAdvice.OpenEarlier(10), throttle),
+        )
         // Below High confidence, without the number.
         val vague = Advice.Steer(SteerAdvice.OpenEarlier(10), precise = false)
         assertEquals("Turn 6, straighten earlier", Phrases.corner(left, vague))
@@ -101,6 +104,9 @@ class SteerCuesTest {
         // The rear stepped out: the whole exit is "gentler throttle", not "throttle earlier".
         val caught = pass(steering = wheel(countersteer = true), pickup = 175.0)
         assertEquals(listOf<SteerAdvice>(SteerAdvice.Oversteer), cornerAdvice(caught, target, left).map(::steer))
+        // On a short straight an apex speed cue says the same, never "throttle earlier" (FBBD-502).
+        assertEquals(Advice.Steer(SteerAdvice.Oversteer), speedCause(caught, target, left))
+        assertEquals(exit[1], speedCause(late, target, left))
         // A corner in pieces is said when nothing else is at the apex.
         val sawing = pass(steering = wheel(corrections = 2))
         assertEquals(listOf<SteerAdvice>(SteerAdvice.Smoother), cornerAdvice(sawing, target, left).map(::steer))

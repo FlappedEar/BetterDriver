@@ -36,33 +36,39 @@ class LineCuesTest {
     fun `the line is said without its number and the throttle by its target only`() {
         assertEquals("Turn 1, tighter at the apex", Phrases.corner(left, Advice.Line(2)))
         assertEquals("Turn 1, wider at the apex", Phrases.corner(left, Advice.Line(-3)))
-        assertEquals("Turn 1, throttle 5 after the apex", Phrases.corner(left, Advice.Throttle(5, afterApex = 5)))
-        assertEquals("Turn 1, throttle 5 before the apex", Phrases.corner(left, Advice.Throttle(5, afterApex = -5)))
+        assertEquals(
+            "Turn 1, throttle 5 metres after the apex",
+            Phrases.corner(left, Advice.Throttle(5, afterApex = 5)),
+        )
+        assertEquals(
+            "Turn 1, throttle 5 metres before the apex",
+            Phrases.corner(left, Advice.Throttle(5, afterApex = -5)),
+        )
         assertEquals("Turn 1, throttle at the apex", Phrases.corner(left, Advice.Throttle(5, afterApex = 0)))
         assertEquals("Turn 1, throttle earlier", Phrases.corner(left, Advice.Throttle(5, false, 5)))
         assertEquals("Jedynka, ciaśniej w apeksie", PolishPhrases.corner(left, Advice.Line(2)))
         assertEquals("Jedynka, szerzej w apeksie", PolishPhrases.corner(left, Advice.Line(-2)))
-        assertEquals("Jedynka, gaz 5 za apeksem", PolishPhrases.corner(left, Advice.Throttle(5, afterApex = 5)))
+        assertEquals("Jedynka, gaz 5 metrów za apeksem", PolishPhrases.corner(left, Advice.Throttle(5, afterApex = 5)))
         assertEquals("Jedynka, gaz później", PolishPhrases.corner(left, Advice.Throttle(-5, false, 5)))
     }
 
     @Test
     fun `two things in one cue - and its short form says the first alone`() {
         val text = Phrases.corner(left, Advice.Line(2), Advice.Throttle(5, afterApex = 5))
-        assertEquals("Turn 1, tighter at the apex, throttle 5 after the apex", text)
+        assertEquals("Turn 1, tighter at the apex, throttle 5 metres after the apex", text)
         assertEquals(
-            "Jedynka, ciaśniej w apeksie, gaz 5 za apeksem",
+            "Jedynka, ciaśniej w apeksie, gaz 5 metrów za apeksem",
             PolishPhrases.corner(left, Advice.Line(2), Advice.Throttle(5, afterApex = 5)),
         )
         val cue =
             Cue(1, 0, 5, CueKind.Corner, text, 2, Advice.Line(2), turn = 1, also = Advice.Throttle(5, afterApex = 5))
         assertEquals("Turn 1, tighter at the apex", Phrases.shortCorner(cue))
         val braking = cue.copy(
-            text = "Turn 1, brake at 95, 10 later, tighter at the apex",
+            text = "Turn 1, brake 10 metres later, 95 before the turn, tighter at the apex",
             advice = Advice.BrakeLater(10, at = 95),
             also = Advice.Line(2),
         )
-        assertEquals("Turn 1, brake at 95", Phrases.shortCorner(braking))
+        assertEquals("Turn 1, brake 10 metres later", Phrases.shortCorner(braking))
         // Every word of them has a clip, so pre-rendered voices say them too.
         assertTrue(CueClips.covers(text))
         val polish = PolishPhrases.corner(left, Advice.Line(-2), Advice.Throttle(5, afterApex = -5))
@@ -164,7 +170,7 @@ class LineCuesTest {
     @Test
     fun `line - throttle - two in one and plan cues are logged and read back`() {
         val cue = Cue(
-            7, 1_000, 5, CueKind.Corner, "Turn 1, tighter at the apex, throttle 5 after the apex", 2,
+            7, 1_000, 5, CueKind.Corner, "Turn 1, tighter at the apex, throttle 5 metres after the apex", 2,
             Advice.Line(2, turn = Turn.Left), pass(toApex = 3_100_000), target, turn = 1, cornerId = "c1",
             also = Advice.Throttle(5, afterApex = 5),
         )
