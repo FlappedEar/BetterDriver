@@ -72,6 +72,7 @@ import com.flappedear.betterdriver.transfer.foreign.ForeignInbox
 import com.flappedear.betterdriver.transfer.foreign.ImportedSession
 import platform.Foundation.NSBundle
 import platform.Foundation.NSDate
+import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.NSDateFormatter
 import platform.Foundation.NSDateFormatterMediumStyle
 import platform.Foundation.NSDateFormatterShortStyle
