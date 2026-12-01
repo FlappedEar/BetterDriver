@@ -40,9 +40,14 @@ import com.flappedear.betterdriver.coach.focusRecord
 import com.flappedear.betterdriver.coach.CoachEvents
 import com.flappedear.betterdriver.coach.resultLine
 import com.flappedear.betterdriver.coach.keepExerciseOutcome
+import com.flappedear.betterdriver.coach.answerExercise as keepAnswer
+import com.flappedear.betterdriver.coach.exerciseCards as sharedExerciseCards
 import com.flappedear.betterdriver.coach.notSaid
 import com.flappedear.betterdriver.coach.rememberCueCounts
 import com.flappedear.betterdriver.feature.analysis.CoachingCardUi
+import com.flappedear.betterdriver.feature.analysis.ExerciseCardsUi
+import com.flappedear.betterdriver.feature.analysis.ExercisePickUi
+import com.flappedear.betterdriver.feature.analysis.ExerciseResultUi
 import com.flappedear.betterdriver.feature.analysis.CornerLapsUi
 import com.flappedear.betterdriver.feature.analysis.QualityUi
 import com.flappedear.betterdriver.feature.analysis.TrackDayState
@@ -67,6 +72,7 @@ import com.flappedear.betterdriver.transfer.foreign.ForeignInbox
 import com.flappedear.betterdriver.transfer.foreign.ImportedSession
 import platform.Foundation.NSBundle
 import platform.Foundation.NSDate
+import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.NSDateFormatter
 import platform.Foundation.NSDateFormatterMediumStyle
 import platform.Foundation.NSDateFormatterShortStyle
@@ -239,6 +245,57 @@ class ReviewLibrary(base: String) {
         sessionCoachingCard(reviewed, id, history, plans) { trackFiles.get(it) != null }
     } catch (_: Exception) {
         CoachingCardUi.None
+    }
+
+    /**
+     * The learning coach's cards on session [id]'s Summary (FBBD-418, FBBD-419), as Android's: what came
+     * of its exercise and the pick for the next session, worded by the shared core. Call after
+     * [review], which keeps the session's record. Null with none, or when they cannot be read. Off the
+     * main thread.
+     */
+    // Records that cannot be read only leave the cards out.
+    @Suppress("TooGenericExceptionCaught")
+    fun exerciseCards(reviewed: ReviewedSession, id: String): ExerciseCardsUi? = try {
+        reviewed.review.track?.let { sharedExerciseCards(it.id, focus.history(it.id), id) }
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Keeps exercise [exerciseId] picked on [pick]'s card for the next session, or a skip when null
+     * (UI-323 B), as Android; returns session [id]'s cards as they now read. Off the main thread.
+     */
+    @Suppress("TooGenericExceptionCaught") // A pick that cannot be saved leaves the card as it was.
+    fun pickExercise(pick: ExercisePickUi, exerciseId: String?, id: String): ExerciseCardsUi? {
+        try {
+            focus.pickExercise(pick.trackId, pick.sessionId, exerciseId, nowUtcMillis())
+            logInfo(FocusTag, "exercise.pick session=${pick.sessionId} exercise=${exerciseId ?: "skip"}")
+        } catch (e: Exception) {
+            logLine(CoreLog.LevelWarn, FocusTag, "exercise pick of ${pick.sessionId} not saved", e)
+        }
+        return cardsAt(pick.trackId, id)
+    }
+
+    /**
+     * Keeps [answer] to [result]'s optional question, or none when null (UI-326 A), as Android; returns
+     * session [id]'s cards as they now read. Off the main thread.
+     */
+    @Suppress("TooGenericExceptionCaught") // An answer that cannot be saved leaves the card as it was.
+    fun answerExercise(result: ExerciseResultUi, answer: String?, id: String): ExerciseCardsUi? {
+        try {
+            keepAnswer(focus, result.trackId, result.sourceSessionId, id, answer)
+            logInfo(FocusTag, "exercise.answer session=${result.sourceSessionId} answer=${answer ?: "-"}")
+        } catch (e: Exception) {
+            logLine(CoreLog.LevelWarn, FocusTag, "exercise answer of ${result.sourceSessionId} not saved", e)
+        }
+        return cardsAt(result.trackId, id)
+    }
+
+    @Suppress("TooGenericExceptionCaught") // Records that cannot be read only leave the cards out.
+    private fun cardsAt(trackId: String, id: String): ExerciseCardsUi? = try {
+        sharedExerciseCards(trackId, focus.history(trackId), id)
+    } catch (_: Exception) {
+        null
     }
 
     /**
@@ -619,3 +676,6 @@ enum class ImportOutcome { ADDED, KEPT }
 
 private const val MillisPerSecondLong = 1000L
 private const val MillisPerDay = 86_400_000L
+
+/** Now, in UTC milliseconds, for when an exercise was picked. */
+private fun nowUtcMillis(): Long = (NSDate().timeIntervalSince1970 * MillisPerSecond).toLong()

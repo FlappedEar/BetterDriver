@@ -248,6 +248,11 @@ data class AnalysisUi(
      * A): their fastest passes against the session before; null when none could be measured.
      */
     val lastFocusWonBackSeconds: Double? = null,
+    /**
+     * The learning coach's cards (FBBD-418, FBBD-419), pinned first on the Summary: what came of this
+     * session's exercise and the pick for the next one; null with neither.
+     */
+    val exercise: ExerciseCardsUi? = null,
     /** The session's acceleration runs; null when it has none. */
     val acceleration: AccelerationUi? = null,
     /** The session's data quality (FBBD-183); null while it is worked out, or when it cannot be. */

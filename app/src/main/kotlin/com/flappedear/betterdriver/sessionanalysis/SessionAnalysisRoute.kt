@@ -11,6 +11,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -57,6 +58,7 @@ import com.flappedear.betterdriver.feature.analysis.AccelerationUi
 import com.flappedear.betterdriver.feature.analysis.AnalysisScreen
 import com.flappedear.betterdriver.feature.analysis.AnalysisState
 import com.flappedear.betterdriver.feature.analysis.CarUi
+import com.flappedear.betterdriver.feature.analysis.ExerciseCardsUi
 import com.flappedear.betterdriver.feature.analysis.LineState
 import com.flappedear.betterdriver.feature.analysis.LocalPerfectLapGround
 import com.flappedear.betterdriver.analysis.weather.WeatherUi
@@ -95,6 +97,7 @@ import com.flappedear.betterdriver.timing.track.proposeTrack
 import com.flappedear.betterdriver.tracks.Tracks
 import com.flappedear.betterdriver.videoexport.SessionVideoTab
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * The cards of a session that need no laps: its acceleration runs (FBBD-154), its G-forces and its
@@ -167,6 +170,7 @@ private class AnalysisValues {
     var coaching by mutableStateOf(SessionCoaching())
     var coachingKept = false
     var proof by mutableStateOf<LineProof?>(null)
+    var exercise by mutableStateOf<ExerciseCardsUi?>(null)
 }
 
 /** A track made from the session, to check in the editor, and the session's drive to show there. */
@@ -226,6 +230,8 @@ internal fun SessionAnalysisRoute(
     var line by kept::line
     var coaching by kept::coaching
     var proof by kept::proof
+    var exercise by kept::exercise
+    val scope = rememberCoroutineScope()
     // Made off the main thread when first used: making it reads the disk (FBBD-41).
     val store = remember { lazy { SessionStore(sessionsDir(context)) } }
     val tracks = remember { Tracks.get(context) }
@@ -307,6 +313,8 @@ internal fun SessionAnalysisRoute(
             keepSessionFocus(
                 store, l.epoch, loaded.track.id, id, at, loaded.analysis, l.coachCandidates, loaded.coached.exercise,
             )
+            // The exercise result and pick (FBBD-418, FBBD-419), once this session's record is kept.
+            exercise = readExerciseCards(store, loaded.track.id, id)
             val history = coachingHistoryStore(context)
             val tracks = TrackStore(tracksDir(context))
             keepCoachingHistory(
@@ -323,11 +331,11 @@ internal fun SessionAnalysisRoute(
     }
     LaunchedEffect(trackId) { trackId?.let(coachPicks::load) }
     // The coach picks and the data quality are applied to the analysed screen, so neither analyses again.
-    LaunchedEffect(analysed, picks, quality, weather, verbosity, coaching, proof) {
+    LaunchedEffect(analysed, picks, quality, weather, verbosity, coaching, proof, exercise) {
         val l = load as? Load.Done
         val picked = if (l == null) analysed else inBackground(Dispatchers.Default) { withPicks(analysed, l, picks) }
         state = picked.withQuality(quality).withWeather(weather)
-            .withCoachFocus(l?.loaded?.track, verbosity).withCoaching(coaching, proof)
+            .withCoachFocus(l?.loaded?.track, verbosity).withCoaching(coaching, proof).withExercise(exercise)
     }
     val done = load as? Load.Done
     // The session as Sessions lists it, for the title: its start and track, read or not.
@@ -348,6 +356,20 @@ internal fun SessionAnalysisRoute(
                 onCompare = { compared = it },
                 onAction = { unavailableAction(load, nav, tracks, id) },
                 onCoachPick = { toggleCoachPick(load, coachPicks, it) },
+                onExercisePick = { pick, picked ->
+                    scope.launch {
+                        exercise = inBackground(Dispatchers.IO) {
+                            pickExercise(sessionFocusStore(context), pick, picked, id, System.currentTimeMillis())
+                        }
+                    }
+                },
+                onExerciseAnswer = { result, answer ->
+                    scope.launch {
+                        exercise = inBackground(Dispatchers.IO) {
+                            answerExercise(sessionFocusStore(context), result, answer, id)
+                        }
+                    }
+                },
                 layout = layout,
                 topBar = {
                     AnalysisTopBar(

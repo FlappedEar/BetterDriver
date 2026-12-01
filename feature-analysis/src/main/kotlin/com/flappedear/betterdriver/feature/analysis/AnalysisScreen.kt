@@ -80,6 +80,8 @@ import kotlin.math.roundToInt
  * [onProgression], when given, opens the progression over every session at the track (FBBD-181)
  * from the card that sets this session against the earlier ones.
  * [video], when given, is the Video tab after Car (FBBD-392): only a session with video has it, as on iOS.
+ * [onExercisePick] keeps the exercise picked for the next session, or a skip (null) (FBBD-418);
+ * [onExerciseAnswer] the answer to the result's optional question, or none (null) (FBBD-419).
  */
 @Composable
 fun AnalysisScreen(
@@ -93,7 +95,10 @@ fun AnalysisScreen(
     optimalVideo: (@Composable () -> Unit)? = null,
     onProgression: (() -> Unit)? = null,
     video: (@Composable () -> Unit)? = null,
+    onExercisePick: (ExercisePickUi, String?) -> Unit = { _, _ -> },
+    onExerciseAnswer: (ExerciseResultUi, String?) -> Unit = { _, _ -> },
 ) {
+    val exercise = ExerciseActions(onExercisePick, onExerciseAnswer)
     Column(modifier.fillMaxSize()) {
         topBar()
         when (state) {
@@ -102,7 +107,7 @@ fun AnalysisScreen(
             }
             is AnalysisState.Unavailable -> NoLaps(state, onAction, video)
             is AnalysisState.Ready ->
-                Ready(state.ui, onCompare, onCoachPick, optimalVideo, layout, onProgression, video)
+                Ready(state.ui, onCompare, onCoachPick, optimalVideo, layout, onProgression, video, exercise)
         }
     }
 }
@@ -141,6 +146,7 @@ private fun Ready(
     layout: LayoutSize,
     onProgression: (() -> Unit)?,
     video: (@Composable () -> Unit)?,
+    exercise: ExerciseActions,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(AnalysisTab.Summary.ordinal) }
     // The Map tab's view, here so the next-session card can open Where to find time (UI-190 B).
@@ -164,6 +170,8 @@ private fun Ready(
             AnalysisTab.Summary -> {
                 // As Apple Health (UI-307 A): Pinned, then Highlights, then the rest.
                 SectionTitle(PinnedTitle, width)
+                // The learning coach's result and pick, pinned first (UI-325 A, UI-323 B); never on Drive.
+                ui.exercise?.let { ExerciseCards(it, exercise.pick, exercise.answer, width) }
                 // What to work on next comes first (FBBD-20): the answer the session is analysed for.
                 Focus(ui, compare, layout, width, whereToFindTime)
                 BestLapCard(ui, width)
@@ -198,6 +206,12 @@ private fun Ready(
         }
     }
 }
+
+/** What the learning coach's cards do when tapped (FBBD-418, FBBD-419). */
+internal class ExerciseActions(
+    val pick: (ExercisePickUi, String?) -> Unit,
+    val answer: (ExerciseResultUi, String?) -> Unit,
+)
 
 /** The Video tab's content, in the width of the other tabs' cards. */
 @Composable
