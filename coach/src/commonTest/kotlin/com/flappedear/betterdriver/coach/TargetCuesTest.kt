@@ -78,8 +78,8 @@ class TargetCuesTest {
         fun cue(a: Advice) = Cue(1, 0, 4, CueKind.Corner, Phrases.corner(corner, a), 2, a, turn = 3)
         assertEquals("Turn 3, brake 10 metres later", Phrases.shortCorner(cue(Advice.BrakeLater(10, at = 100))))
         assertEquals("Turn 3, brake 10 metres earlier", Phrases.shortCorner(cue(Advice.BrakeEarlier(10, at = 120))))
-        assertEquals("Turn 3, carry more speed", Phrases.shortCorner(cue(Advice.CarrySpeed(5, goalKmh = 60))))
-        assertTrue(CueClips.covers("Turn 3, carry more speed"))
+        assertEquals("Turn 3, brake less", Phrases.shortCorner(cue(Advice.CarrySpeed(5, goalKmh = 60))))
+        assertTrue(CueClips.covers("Turn 3, brake less"))
         assertNull(Phrases.shortCorner(cue(Advice.BrakeLater(10, false, 100))))
         assertNull(Phrases.shortCorner(cue(Advice.BrakeLater(10))))
     }

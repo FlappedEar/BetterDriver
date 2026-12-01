@@ -972,11 +972,19 @@ class CueEngine(
         return cue
     }
 
-    /** Shorter forms of [cue], shortest said first: its target alone, then each of a cue of two alone. */
+    /**
+     * Shorter forms of [cue], the first that fits is said: for an apex speed cue, what to change for
+     * it ([speedCause], FBBD-502) with its number, then without; its target alone; then each of a cue
+     * of two alone.
+     */
     private fun shorter(cue: Cue): List<Cue> {
         val corner = cue.corner?.let { book?.map?.corners?.getOrNull(it - 1) }
         val second = cue.also
-        return listOfNotNull(
+        val cause = corner?.let { c ->
+            causeOfSpeed(cue, c)?.let { listOf(it, it.withPrecision(false)) }.orEmpty()
+                .map { cue.copy(text = phrases.corner(c, it), advice = it, also = null) }.distinctBy { it.text }
+        }.orEmpty()
+        return cause + listOfNotNull(
             phrases.shortCorner(cue)?.let { cue.copy(text = it, also = null) },
             if (second != null && corner != null) {
                 cue.copy(text = phrases.corner(corner, second), advice = second, also = null)
@@ -984,6 +992,15 @@ class CueEngine(
                 null
             },
         )
+    }
+
+    /** What [cue]'s pass did to lose its apex speed ([speedCause]), for a precise [Advice.CarrySpeed] cue only. */
+    private fun causeOfSpeed(cue: Cue, corner: Corner): Advice? {
+        val pass = cue.before
+        val target = cue.target
+        val a = cue.advice
+        if (a !is Advice.CarrySpeed || !a.precise || pass == null || target == null) return null
+        return speedCause(pass, target, corner, book?.plannedGear(corner.number - 1), gearbox)
     }
 
     /**
