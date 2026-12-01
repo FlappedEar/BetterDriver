@@ -6,6 +6,7 @@ import com.flappedear.betterdriver.analysis.data.StandardGravity
 import kotlinx.serialization.json.Json
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.test.Test
@@ -206,5 +207,38 @@ class SpeedProfileTest {
         val falling = GgvEnvelope(listOf(band(0.0, 0.4, 1.2), band(200.0, 0.4, 0.6)))
         val v = speedProfile(circle(100.0), falling).speedsMps.first()
         assertTrue(abs(v * v / 100.0 - falling.at(v).left) < 1e-2)
+    }
+
+    /** A side limit that falls steeply with speed: the corner speed is under it, not near it. */
+    @Test
+    fun aSteeplyFallingSideLimitIsNotOvershot() {
+        fun band(kmh: Double, side: Double) =
+            GgvBand(kmh, GgvLimit(1.0), GgvLimit(0.3), GgvLimit(side), GgvLimit(side))
+        val steep = GgvEnvelope(listOf(band(60.0, 1.0), band(70.0, 0.4)))
+        val profile = speedProfile(circle(50.0), steep)
+        val v = profile.speedsMps.first()
+        // v²/50 = ay(v) with ay falling from 1.0 g at 60 km/h to 0.4 g at 70 km/h: 18.18 m/s.
+        assertEquals(18.177, v, 0.01)
+        for (i in 0 until profile.path.size) {
+            val limit = steep.at(profile.speedsMps[i]).left
+            assertTrue(abs(profile.acrossMps2(i)) <= limit + 1e-3, "station $i")
+        }
+    }
+
+    /** Drag over drive at the corner's speed: the lap settles where the car can hold it, or has no time. */
+    @Test
+    fun aLapTheDriveCannotHoldAtTheCornersSpeed() {
+        fun band(kmh: Double, drive: Double) =
+            GgvBand(kmh, GgvLimit(1.0), GgvLimit(drive), GgvLimit(0.8), GgvLimit(0.8))
+        // Drive from 0.3 g standing to -0.1 g at 72 km/h: nothing left at 54 km/h.
+        val weak = GgvEnvelope(listOf(band(0.0, 0.3), band(72.0, -0.1)))
+        val profile = speedProfile(circle(50.0), weak)
+        assertTrue(profile.feasible)
+        for (i in 0 until profile.path.size) {
+            val at = weak.at(profile.speedsMps[i])
+            assertTrue(profile.alongMps2(i) <= max(0.0, at.drive) + 0.05, "station $i: ${profile.alongMps2(i)}")
+        }
+        // No faster anywhere than the speed where drive and drag are level.
+        assertTrue(profile.speedsMps.max() <= 54 / 3.6 + 0.05, "top ${profile.speedsMps.max()}")
     }
 }

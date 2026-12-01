@@ -3,7 +3,6 @@ package com.flappedear.betterdriver.analysis.sim
 import com.flappedear.betterdriver.analysis.data.StandardGravity
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -84,8 +83,10 @@ class SpeedProfile(
  * of ds / v̄, exact for an acceleration that is constant over a stretch. So the answer's resolution
  * is the path's spacing: a limit that changes inside a stretch is read at its ends.
  *
- * A closed path starts at its slowest corner, where the speed is the corner's own, and so needs no
- * entry speed: one pass forwards and one backwards from there is the steady lap.
+ * A closed path starts at its slowest corner and needs no entry speed. The passes are repeated
+ * until a whole one changes nothing, since a car that cannot hold even the slowest corner's speed
+ * (drag over drive) comes round to it slower than it left; a lap that has not settled in
+ * [SettleLaps] passes is not a steady lap and has no time.
  */
 fun speedProfile(path: SimPath, car: CarLimits, options: SpeedOptions = SpeedOptions()): SpeedProfile {
     val n = path.size
@@ -105,18 +106,13 @@ fun speedProfile(path: SimPath, car: CarLimits, options: SpeedOptions = SpeedOpt
         }
     }
     val run = Run(path, car, options.gradeRadians, v, limits)
-    // Forwards: no faster at the next station than the drive gets the car there.
-    for (step in 0 until path.pieces) run.forwards((start + step) % n)
-    // Backwards: no faster at a station than the brakes can take off before the next.
-    for (step in 0 until path.pieces) {
-        run.backwards(if (path.closed) (start - 1 - step + 2 * n) % n else n - 2 - step)
-    }
+    val settled = run.settle(start)
     // An entry speed the corner or the braking after it cannot take was too fast to arrive with.
     val excess = if (path.closed) 0.0 else max(0.0, (options.entryMps ?: 0.0) - v[0])
     val times = DoubleArray(n)
     for (i in 1 until n) times[i] = times[i - 1] + stretchSeconds(path.lengths[i - 1], v[i - 1], v[i])
     val home = if (path.closed) stretchSeconds(path.lengths[n - 1], v[n - 1], v[0]) else 0.0
-    val seconds = times[n - 1] + home
+    val seconds = if (settled) times[n - 1] + home else Double.POSITIVE_INFINITY
     return SpeedProfile(path, v, times, seconds, limits, excess)
 }
 
@@ -131,30 +127,50 @@ private class Run(
     /** What gravity adds along the path at station [i], m/s²: negative uphill. */
     private fun gravity(i: Int) = grade?.let { -StandardGravity * sin(it[i]) } ?: 0.0
 
+    /** Both passes from station [start], again until one changes nothing; false when [SettleLaps] were not enough. */
+    fun settle(start: Int): Boolean {
+        val n = path.size
+        var laps = 0
+        do {
+            var changed = false
+            // Forwards: no faster at the next station than the drive gets the car there.
+            for (step in 0 until path.pieces) changed = forwards((start + step) % n) || changed
+            // Backwards: no faster at a station than the brakes can take off before the next.
+            for (step in 0 until path.pieces) {
+                changed = backwards(if (path.closed) (start - 1 - step + 2 * n) % n else n - 2 - step) || changed
+            }
+        } while (changed && ++laps < SettleLaps)
+        return laps < SettleLaps
+    }
+
     /** From station [i] to the next with all the drive the corner at [i] leaves. */
-    fun forwards(i: Int) {
+    fun forwards(i: Int): Boolean {
         val j = path.next(i)
         val at = car.at(v[i])
         val across = v[i] * v[i] * path.curvature[i]
         val a = at.available(at.drive, across, at.lateral(path.curvature[i])) + gravity(i)
         val reached = sqrt(max(0.0, v[i] * v[i] + 2 * a * path.lengths[i]))
-        if (reached < v[j] - SameSpeedMps) {
+        val lower = reached < v[j] - SameSpeedMps
+        if (lower) {
             v[j] = reached
             limits[j] = SpeedLimit.Drive
         }
+        return lower
     }
 
     /** To station [i] from the next, slowing with all the braking the corner at the next leaves. */
-    fun backwards(i: Int) {
+    fun backwards(i: Int): Boolean {
         val j = path.next(i)
         val at = car.at(v[j])
         val across = v[j] * v[j] * path.curvature[j]
         val b = at.available(at.brake, across, at.lateral(path.curvature[j])) - gravity(j)
         val from = sqrt(max(0.0, v[j] * v[j] + 2 * b * path.lengths[i]))
-        if (from < v[i] - SameSpeedMps) {
+        val lower = from < v[i] - SameSpeedMps
+        if (lower) {
             v[i] = from
             limits[i] = SpeedLimit.Brake
         }
+        return lower
     }
 }
 
@@ -164,20 +180,23 @@ private fun stretchSeconds(meters: Double, from: Double, to: Double): Double =
 
 /**
  * The speed where a corner of [curvature] uses all the side grip, v² |κ| = ay(v), no more than
- * [top]. The limit may change with speed, so it is found by repeating v = √(ay(v) / |κ|) from the
- * top speed down, halving each step so a limit that falls steeply with speed still settles.
+ * [top]. The limit may change with speed, steeply, so the speed is not repeated towards but
+ * bracketed: the lowest of [CornerSpeedScan] equal steps up to [top] at which the corner asks more
+ * than there is, then halved between that step and the one before, where there was enough. So the
+ * answer is never over the limit, and is the lowest such speed the scan can tell apart.
  */
 private fun cornerSpeed(car: CarLimits, curvature: Double, top: Double): Double {
     val k = abs(curvature)
-    var v = top
-    var steps = if (k < StraightCurvature) 0 else CornerSpeedSteps
-    while (steps-- > 0) {
-        val next = min(top, sqrt(max(0.0, car.at(v).lateral(curvature)) / k))
-        val settled = abs(next - v) < CornerSpeedMps
-        v = if (settled) next else (v + next) / 2
-        if (settled) steps = 0
+    fun over(v: Double) = v * v * k > max(0.0, car.at(v).lateral(curvature))
+    val steps = if (k < StraightCurvature) IntRange.EMPTY else 1..CornerSpeedScan
+    val first = steps.firstOrNull { over(top * it / CornerSpeedScan) }
+    var low = top * ((first ?: 1) - 1) / CornerSpeedScan
+    var high = top * (first ?: 0) / CornerSpeedScan
+    while (high - low > CornerSpeedMps) {
+        val mid = (low + high) / 2
+        if (over(mid)) high = mid else low = mid
     }
-    return v
+    return if (first == null) top else low
 }
 
 /** Speeds closer than this are the same: a station already at its corner's speed is not held by the drive. */
@@ -189,5 +208,8 @@ private const val StraightCurvature = 1e-5
 /** The corner speed is found to a tenth of a millimetre per second. */
 private const val CornerSpeedMps = 1e-4
 
-/** Halving from 100 m/s reaches [CornerSpeedMps] in 20 steps; twice that for a limit that moves with speed. */
-private const val CornerSpeedSteps = 40
+/** The corner speed is looked for in steps of a 200th of the top speed: 0.5 m/s of 100, finer than a limit is known. */
+private const val CornerSpeedScan = 200
+
+/** A lap whose speeds still change after this many passes round is not settling. */
+private const val SettleLaps = 50
