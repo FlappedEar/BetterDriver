@@ -56,14 +56,17 @@ class SteerCuesTest {
         assertEquals("Turn 6, rear stepped out, gentler throttle", en(SteerAdvice.Oversteer))
         val throttle = Advice.Throttle(5, afterApex = 5)
         assertEquals(
-            "Turn 6, straighten 10 earlier, throttle 5 after the apex",
+            "Turn 6, straighten 10 metres earlier, throttle 5 metres after the apex",
             en(SteerAdvice.OpenEarlier(10), throttle),
         )
         assertEquals("Szóstka, uciekł przód, wolniej na wejściu", pl(SteerAdvice.Less))
         assertEquals("Szóstka, szeroko, mocniej skręć", pl(SteerAdvice.More))
         assertEquals("Szóstka, jeden płynny ruch", pl(SteerAdvice.Smoother))
         assertEquals("Szóstka, uciekł tył, łagodniej z gazem", pl(SteerAdvice.Oversteer))
-        assertEquals("Szóstka, prostuj 10 wcześniej, gaz 5 za apeksem", pl(SteerAdvice.OpenEarlier(10), throttle))
+        assertEquals(
+            "Szóstka, prostuj 10 metrów wcześniej, gaz 5 metrów za apeksem",
+            pl(SteerAdvice.OpenEarlier(10), throttle),
+        )
         // Below High confidence, without the number.
         val vague = Advice.Steer(SteerAdvice.OpenEarlier(10), precise = false)
         assertEquals("Turn 6, straighten earlier", Phrases.corner(left, vague))

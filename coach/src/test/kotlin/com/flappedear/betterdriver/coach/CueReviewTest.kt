@@ -45,7 +45,8 @@ class CueReviewTest {
         assertEquals(last.cue.seq, result.seq)
         assertTrue(result.improved, "turn 2 at the best point after the cue")
         val outcome = assertNotNull(last.outcome())
-        assertTrue(outcome.startsWith("Braked at ") && "later than before" in outcome && "gained" in outcome, outcome)
+        // The sim track has no corner starts: no brake point to measure to, the change (FBBD-502).
+        assertTrue(outcome.startsWith("Braked 10 m later") && "gained" in outcome, outcome)
         // Lap-time cues have no outcome.
         assertNull(review.cues.first { it.cue.kind == CueKind.LapTime }.outcome())
         assertEquals(0, review.problems)
@@ -60,7 +61,7 @@ class CueReviewTest {
         assertTrue(review.cues.all { it.cue.language == CoachLanguage.Polish })
         val last = review.cues.last { it.cue.kind == CueKind.Corner }
         val outcome = assertNotNull(last.outcome())
-        assertTrue(outcome.startsWith("Hamowanie na ") && "później niż poprzednio" in outcome, outcome)
+        assertTrue(outcome.startsWith("Hamowanie 10 m później"), outcome)
         assertTrue(Regex("""zysk \d+,\d\d s""").containsMatchIn(outcome), outcome)
         assertEquals("Pewność wysoka", last.cue.confidenceText())
         assertTrue(review.summary.matches(Regex("""\d+ wskazów\w+ · \d+ z \d+ zakrętów lepiej""")), review.summary)

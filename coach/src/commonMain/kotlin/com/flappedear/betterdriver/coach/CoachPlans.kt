@@ -7,7 +7,7 @@ import com.flappedear.betterdriver.analysis.line.PlanPass
 /**
  * The targets of [plan] in its corners with a CornerId, as the coach reference takes them, with the
  * braking points beyond his best (FBBD-312, UI-276 B: "Turn 9, brake 10 later") and the gear at
- * the slowest point with the car's gearbox (FBBD-326, UI-279 A: "Turn 7, brake at 80, second").
+ * the slowest point with the car's gearbox (FBBD-326, UI-279 A: "Turn 7, brake 10 metres later, second").
  *
  * The coach aims only at a time driven twice (FBBD-177). Where nothing is ahead of the reference the
  * plan shows the reference's own pass, driven once: the coach aims at the corner's confirming pass

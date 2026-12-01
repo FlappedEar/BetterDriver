@@ -40,8 +40,8 @@ final class CueClipTests: XCTestCase {
             book.lapTime(millis: 92_400, best: true),
             book.lapTime(millis: 58_300, best: false),
             book.plan(turns: [1, 3, 5].map { KotlinInt(value: $0) }),
-            "Turn 3, brake at 150, 10 later",
-            "Turn 12, 60 at the apex, 5 more",
+            "Turn 3, brake 10 metres later, 150 before the turn",
+            "Turn 12, 5 kilometres an hour faster at the apex",
         ]
         for cue in cues {
             let sound = cache.phrase(text: cue)

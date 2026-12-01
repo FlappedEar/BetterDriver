@@ -37,7 +37,7 @@ private const val SampleCorner = 2
 private const val SampleAt = 100
 private const val SampleMeters = 10
 
-/** The cue the samples and Test voice say, in [language]: "Turn 2, brake at 100, 10 later". */
+/** The cue the samples and Test voice say, in [language]: "Turn 2, brake 10 metres later, 100 before the turn". */
 internal fun sampleCue(language: CoachLanguage): String =
     PhraseBook.of(language).corner(
         Corner(SampleCorner, 0.0, 0.0, 0.0, 0.0, Turn.Straight),

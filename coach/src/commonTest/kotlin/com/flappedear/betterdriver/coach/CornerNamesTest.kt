@@ -78,10 +78,11 @@ class CornerNamesTest {
         assertEquals("Today, Remus", Phrases.plan(listOf(3), listOf("Remus")))
         assertEquals("Dzisiaj, Remus, Jedynka", PolishPhrases.plan(listOf(3, 1), listOf("Remus", null)))
         val advice = Advice.BrakeLater(10, at = 100)
-        val cue = Cue(1, 0, 3, CueKind.Corner, "Remus, brake at 100, 10 later", 2, advice, turn = 3, turnName = "Remus")
-        assertEquals("Remus, brake at 100", Phrases.shortCorner(cue))
-        assertEquals("Remus, hamuj na 100", PolishPhrases.shortCorner(cue.copy(text = "")))
-        assertEquals("Turn 3, brake at 100", Phrases.shortCorner(cue.copy(turnName = null)))
+        val text = "Remus, brake 10 metres later, 100 before the turn"
+        val cue = Cue(1, 0, 3, CueKind.Corner, text, 2, advice, turn = 3, turnName = "Remus")
+        assertEquals("Remus, brake 10 metres later", Phrases.shortCorner(cue))
+        assertEquals("Remus, hamuj 10 metrów później", PolishPhrases.shortCorner(cue.copy(text = "")))
+        assertEquals("Turn 3, brake 10 metres later", Phrases.shortCorner(cue.copy(turnName = null)))
     }
 
     @Test
