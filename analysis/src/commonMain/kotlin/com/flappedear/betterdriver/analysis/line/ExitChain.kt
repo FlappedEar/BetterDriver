@@ -12,7 +12,7 @@ import kotlin.math.abs
 // not show: a link without its channel (no steering, no engine speed) is left out.
 
 /** One link of the chain, in driving order. */
-enum class ChainLink { Brake, Apex, Wheel, Throttle, Exit, Gear, Straight }
+enum class ChainLink { Brake, Apex, Wheel, Throttle, Gear, Exit, Straight }
 
 /**
  * What a link is in the chain: where the loss starts ([Origin]), a link that is worse after it
@@ -56,9 +56,9 @@ data class ExitChain(
     val stretches: List<ChainStretch>,
     val fallsBehindMeters: Double? = null,
     val fromThereSeconds: Double? = null,
+    /** Whether the exit itself was slower than the target's, whatever its role in the chain. */
+    val slowExit: Boolean = false,
 ) {
-    /** Whether the exit itself was slower than the target's. */
-    val slowExit: Boolean get() = steps.any { it.link == ChainLink.Exit && it.role != ChainRole.Same }
 
     fun step(link: ChainLink): ChainStep? = steps.firstOrNull { it.link == link }
 }
@@ -83,10 +83,12 @@ data class ChainThresholds(
 @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
 fun exitChain(corner: PlanCorner, thresholds: ChainThresholds = ChainThresholds()): ExitChain? {
     if (corner.gainSeconds <= 0.0) return null
-    val yours = Along.of(corner.reference) ?: return null
-    val target = Along.of(corner.target) ?: return null
+    // Both passes measured from the window's start, so a pass missing its first points still lines up.
+    val yours = Along.of(corner.reference, corner.startMeters) ?: return null
+    val target = Along.of(corner.target, corner.startMeters) ?: return null
+    val from = maxOf(yours.first, target.first)
     val end = minOf(yours.length, target.length)
-    if (end <= 0.0) return null
+    if (end <= from) return null
 
     val apexAt = target.at(corner.target.apex) ?: yours.at(corner.reference.apex) ?: return null
     val cornerEnd = corner.cornerEndMeters?.let { target.atProgress(it) }
@@ -121,7 +123,7 @@ fun exitChain(corner: PlanCorner, thresholds: ChainThresholds = ChainThresholds(
     // Where the speed falls behind for good: back from the corner's end while your lap is slower.
     val behindFrom = if (slower(exitKmh)) {
         var x = cornerEnd
-        while (x - Step >= 0.0 && slower(place(yours.speedAt(x - Step), target.speedAt(x - Step)))) x -= Step
+        while (x - Step >= from && slower(place(yours.speedAt(x - Step), target.speedAt(x - Step)))) x -= Step
         x
     } else {
         null
@@ -162,10 +164,11 @@ fun exitChain(corner: PlanCorner, thresholds: ChainThresholds = ChainThresholds(
         add(ChainStep(ChainLink.Apex, ChainRole.Same, meters = apexPlace, kmh = apexKmh))
         if (wheel != null) add(ChainStep(ChainLink.Wheel, ChainRole.Same, meters = wheel))
         add(ChainStep(ChainLink.Throttle, ChainRole.Same, meters = throttle, fullThrottleMeters = full))
-        add(ChainStep(ChainLink.Exit, ChainRole.Same, kmh = exitKmh))
+        // The gear is the one at the slowest point: it comes before the exit it pulls out of.
         if (gear != null && targetGear != null) {
             add(ChainStep(ChainLink.Gear, ChainRole.Same, gear = gear, targetGear = targetGear))
         }
+        add(ChainStep(ChainLink.Exit, ChainRole.Same, kmh = exitKmh))
         if (straight) add(ChainStep(ChainLink.Straight, ChainRole.Same, kmh = straightKmh))
     }
     val originIndex = shown.indexOfFirst { it.link == origin }
@@ -179,10 +182,11 @@ fun exitChain(corner: PlanCorner, thresholds: ChainThresholds = ChainThresholds(
     }
 
     // Time lost along the window, scaled to the corner's time to find where the two roughly agree.
-    val lost = { x: Double -> yours.timeAt(x) - target.timeAt(x) }
+    val lost = { x: Double -> (yours.timeAt(x) - yours.timeAt(from)) - (target.timeAt(x) - target.timeAt(from)) }
     val raw = listOfNotNull(
         ChainStretchName.Entry to lost(apexAt),
-        ChainStretchName.Exit to lost(cornerEnd) - lost(apexAt),
+        // Without a straight of its own the window's last metres count with the exit.
+        ChainStretchName.Exit to lost(if (straight) cornerEnd else end) - lost(apexAt),
         (ChainStretchName.Straight to lost(end) - lost(cornerEnd)).takeIf { straight },
     )
     val total = lost(end)
@@ -195,6 +199,7 @@ fun exitChain(corner: PlanCorner, thresholds: ChainThresholds = ChainThresholds(
         stretches = raw.map { (n, s) -> ChainStretch(n, s * scale) },
         fallsBehindMeters = behindFrom?.let { cornerEnd - it },
         fromThereSeconds = behindFrom?.let { (lost(end) - lost(it)) * scale },
+        slowExit = slower(exitKmh),
     )
 }
 
@@ -204,6 +209,7 @@ fun exitChains(plan: LinePlan, thresholds: ChainThresholds = ChainThresholds()):
 
 /** Distance along the window of one pass: from its first point, unwrapped over the start/finish line. */
 private class Along(private val points: List<PlanPoint>, private val along: DoubleArray) {
+    val first: Double get() = along.first()
     val length: Double get() = along.last()
 
     /** The distance of the point nearest [progress] (a place on the axis). */
@@ -261,7 +267,8 @@ private class Along(private val points: List<PlanPoint>, private val along: Doub
     }
 
     companion object {
-        fun of(pass: PlanPass): Along? {
+        /** [pass] measured from [windowStart], the progress where its window starts. */
+        fun of(pass: PlanPass, windowStart: Double): Along? {
             val read = pass.line.filter { it.speedKmh != null }
             // A pass that ends where its lap ends, over the start/finish line, reads its last points
             // from the lap's start: its time runs back there. Those points are not this pass.
@@ -271,6 +278,9 @@ private class Along(private val points: List<PlanPoint>, private val along: Doub
             val points = if (back >= 0) read.take(back + 1) else read
             if (points.size < 2) return null
             val along = DoubleArray(points.size)
+            // Its first point may come after the window's start where the lap had no fix there; a
+            // first point "before" the start is over the start/finish line of a window that crosses it.
+            along[0] = (points[0].progressMeters - windowStart).takeIf { it in 0.0..MaxLeadMeters } ?: 0.0
             for (i in 1 until points.size) {
                 val step = points[i].progressMeters - points[i - 1].progressMeters
                 // Over the start/finish line the progress starts again from 0: one station on.
@@ -286,3 +296,6 @@ private const val KmhPerMps = 3.6
 private const val MinSpeedMps = 1.0
 private const val MinScale = 0.5
 private const val MaxScale = 2.0
+
+/** A pass that starts further than this into its window is not read from the window's start. */
+private const val MaxLeadMeters = 200.0

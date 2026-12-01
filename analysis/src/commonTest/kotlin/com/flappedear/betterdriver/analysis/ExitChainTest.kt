@@ -127,6 +127,27 @@ class ExitChainTest {
         assertEquals(ChainLink.Gear, chain.origin)
         assertEquals(3, chain.step(ChainLink.Gear)!!.gear)
         assertEquals(2, chain.step(ChainLink.Gear)!!.targetGear)
+        // The slower exit follows from the gear, and is still a slow exit.
+        assertEquals(ChainRole.Follows, chain.role(ChainLink.Exit))
+        assertTrue(chain.slowExit)
+    }
+
+    @Test
+    fun `a pass missing its first points still lines up with the target`() {
+        val c = corner(Pass(throttle = 135.0), Pass())
+        val late = c.reference.copy(line = c.reference.line.filter { it.progressMeters >= Start + 10.0 })
+        val chain = assertNotNull(exitChain(c.copy(reference = late)))
+        assertEquals(0.0, chain.step(ChainLink.Brake)!!.meters!!, 0.5)
+        assertEquals(20.0, chain.step(ChainLink.Throttle)!!.meters!!, 0.5)
+        assertEquals(ChainLink.Throttle, chain.origin)
+    }
+
+    @Test
+    fun `a window without a straight of its own counts its last metres with the exit`() {
+        val c = corner(Pass(throttle = 135.0), Pass()).copy(cornerEndMeters = Start + 290.0)
+        val chain = assertNotNull(exitChain(c))
+        assertNull(chain.step(ChainLink.Straight))
+        assertEquals(chain.gainSeconds, chain.stretches.sumOf { it.seconds }, 0.01)
     }
 
     @Test
