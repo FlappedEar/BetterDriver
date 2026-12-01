@@ -998,8 +998,8 @@ class CueEngine(
     private fun causeOfSpeed(cue: Cue, corner: Corner): Advice? {
         val pass = cue.before
         val target = cue.target
-        val a = cue.advice
-        if (a !is Advice.CarrySpeed || !a.precise || pass == null || target == null) return null
+        val a = cue.advice as? Advice.CarrySpeed
+        if (a?.precise != true || pass == null || target == null) return null
         return speedCause(pass, target, corner, book?.plannedGear(corner.number - 1), gearbox)
     }
 

@@ -205,9 +205,9 @@ object Phrases : PhraseBook {
     /**
      * [cue] with its change only, for a straight too short for the whole cue: "Turn 3, brake 10
      * metres later" without ", 100 before the turn" (FBBD-502), "Turn 3, brake less" for the km/h
-     * (FBBD-502: apex speed lost at the same brake point, braking scrubbed it; the engine first tries the
-     * cause the data shows, [speedCause]); a cue with two things to change says the first alone (UI-170 B). Null when the cue is
-     * already short.
+     * (apex speed lost at the same brake point: the braking scrubbed it; the engine first tries what the
+     * data shows, [speedCause]); a cue with two things to change says the first alone (UI-170 B). Null
+     * when the cue is already short.
      */
     override fun shortCorner(cue: Cue): String? {
         val a = cue.advice
