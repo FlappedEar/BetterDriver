@@ -22,8 +22,11 @@ laps. Back out on the same day, it needs only one.
 
 ## What the cues sound like
 
-Corners are named by the lap analysis's numbers ("Turn 3"). A cue says the target first, then
-the change, with up to two things per cue.
+Corners are named by the lap analysis's numbers ("Turn 3"), counted from the start/finish line,
+the same on every lap and every session. A corner you gave a name in the track editor is said by
+that name instead ("Remus, brake at 100, 10 later"); a named corner's cue is spoken by live
+text-to-speech, as names have no pre-rendered clips. A cue says the target first, then the change,
+with up to two things per cue.
 
 | Cue | Example |
 | --- | --- |

@@ -61,7 +61,8 @@ object PolishPhrases : PhraseBook {
         val a = cue.advice
         val target = if (a != null && cue.also != null) shortTarget(a) ?: words(a) else shortTarget(a)
         val heard = cue.heardTurn
-        return if (target == null || heard == null) null else "${turn(heard)}, $target".takeIf { it != cue.text }
+        if (target == null || heard == null) return null
+        return "${turn(heard, cue.turnName)}, $target".takeIf { it != cue.text }
     }
 
     private fun shortTarget(a: Advice?): String? = when {
@@ -117,15 +118,16 @@ object PolishPhrases : PhraseBook {
         is Advice.BrakeToThrottle -> "Gaz ${abs(by).roundToInt()} m " + if (by >= 0) "wcześniej" else "później"
     }
 
-    /** "Dzisiaj, Dziewiątka, Jedynka, Czwórka" (UI-174 A). */
-    override fun plan(turns: List<Int>): String = "Dzisiaj, " + turns.joinToString(", ") { turn(it) }
+    /** "Dzisiaj, Dziewiątka, Jedynka, Czwórka" (UI-174 A); a corner the driver named by its name (FBBD-503). */
+    override fun plan(turns: List<Int>, names: List<String?>): String =
+        "Dzisiaj, " + turns.withIndex().joinToString(", ") { (i, n) -> turn(n, names.getOrNull(i)) }
 
     override fun planLine(turns: List<Int>, seconds: Double?): String =
         "Dzisiaj: " +
             (turns.map { "T$it" } + listOfNotNull(seconds?.let { "\u2248 ${oneDecimal(it, true)} s do znalezienia" }))
             .joinToString(" \u00b7 ")
 
-    override fun praise(corner: Corner, praise: Praise): String = turn(corner.label) + ", " + when (praise) {
+    override fun praise(corner: Corner, praise: Praise): String = turn(corner) + ", " + when (praise) {
         Praise.Worked -> "to zadziałało"
         Praise.BestYet -> "najlepiej dotąd"
     }
