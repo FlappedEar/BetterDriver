@@ -114,9 +114,14 @@ class CoachRun(
     private val report: (tMicros: Long, kind: String, text: String) -> Unit,
     /** Hears the coach line each time it changes. */
     private val onStatus: (CoachStatus) -> Unit = {},
-    /** A faster driver's lap at the track (FBBD-505): a further target once the driver's own laps give no cue. */
-    private val rival: TracedLap? = null,
 ) {
+    /**
+     * A faster driver's lap at the track (FBBD-505): a further target once the driver's own laps give
+     * no cue. Read when a session starts; set it before. Not a constructor parameter, so callers that
+     * pass [onStatus] by position or as a trailing lambda are unchanged.
+     */
+    var rival: TracedLap? = null
+
     /** The output delays measured in this session: the platform adds what it measures (FBBD-255). */
     val delays = SessionDelays(settings.audioDelayMillis)
 
