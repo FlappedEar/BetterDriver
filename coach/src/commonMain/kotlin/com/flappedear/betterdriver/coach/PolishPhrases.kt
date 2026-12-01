@@ -147,12 +147,22 @@ object PolishPhrases : PhraseBook {
             is LapGap.Tenths -> "plus ${g.n} " + plural(g.n, "dziesiąta", "dziesiąte", "dziesiątych")
             is LapGap.Seconds -> "plus ${g.n} " + plural(g.n, "sekunda", "sekundy", "sekund")
         }
-        return if (lostIn == null) gap else "$gap, tracisz ${inTurn(lostIn.label)}"
+        return if (lostIn == null) gap else "$gap, tracisz ${inTurn(lostIn)}"
     }
 
-    /** "w Ósemce" for corners 1 to 10, "w zakręcie 11" from 11 on. */
-    internal fun inTurn(n: Int): String =
-        TurnNamesIn.getOrNull(n - 1)?.takeIf { n >= 1 }?.let { "w $it" } ?: "w zakręcie $n"
+    /**
+     * "w Ósemce" for corners 1 to 10, "w zakręcie 11" from 11 on; a corner the driver named (FBBD-503)
+     * as "w zakręcie Remus", its name as given.
+     */
+    internal fun inTurn(corner: Corner): String {
+        val n = corner.label
+        val name = corner.name?.takeIf { it.isNotBlank() }
+        return when {
+            name != null -> "w zakręcie $name"
+            n in 1..TurnNamesIn.size -> "w ${TurnNamesIn[n - 1]}"
+            else -> "w zakręcie $n"
+        }
+    }
 
     private val TurnNamesIn = listOf(
         "Jedynce", "Dwójce", "Trójce", "Czwórce", "Piątce",

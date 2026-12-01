@@ -74,6 +74,10 @@ class PolishPhrasesTest {
         assertEquals("plus 12 sekund", pl.lapDelta(92_400, 12_000, null))
         assertEquals("plus 22 sekundy", pl.lapDelta(92_400, 22_000, null))
         assertEquals("1, 32, 4", pl.lapDelta(92_400, 120_000, cornerNo(2)))
+        // A corner the driver named (FBBD-503) is said by its name.
+        val named = cornerNo(3).copy(name = "Remus")
+        assertEquals("plus 2 dziesiąte, tracisz w zakręcie Remus", pl.lapDelta(92_400, 200, named))
+        assertEquals("plus 2 tenths, losing in Remus", Phrases.lapDelta(92_400, 200, named))
         for (gap in 0L..30_000L step 50) {
             for (turn in listOf(null, 1, 8, 10, 11, 30)) {
                 val text = pl.lapDelta(92_400, gap, turn?.let(::cornerNo))

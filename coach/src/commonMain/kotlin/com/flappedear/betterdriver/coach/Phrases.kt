@@ -332,7 +332,7 @@ object Phrases : PhraseBook {
             is LapGap.Tenths -> "plus ${g.n} " + if (g.n == 1) "tenth" else "tenths"
             is LapGap.Seconds -> "plus ${g.n} " + if (g.n == 1) "second" else "seconds"
         }
-        return if (lostIn == null) gap else "$gap, losing in ${turn(lostIn.label)}"
+        return if (lostIn == null) gap else "$gap, losing in ${turn(lostIn)}"
     }
 
     /** 150 as "1" "50" ("one fifty"), 105 as "1" "oh" "5", 200 as "2" "hundred" ([CueClips]). */
