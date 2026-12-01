@@ -117,11 +117,13 @@ final class RecordingTests: XCTestCase {
         }
         // The coach works on a queue of its own.
         let deadline = Date().addingTimeInterval(10)
-        while TrackScreenModel(session.screen(), receiverHasG: false).coach?.text != "40 point 0", Date() < deadline {
+        // The first lap is the best so far, said as its time; the next, as fast, as its gap to it (FBBD-504).
+        while TrackScreenModel(session.screen(), receiverHasG: false).coach?.text != "Level with best", Date() < deadline {
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
-        XCTAssertEqual(TrackScreenModel(session.screen(), receiverHasG: false).coach?.text, "40 point 0")
+        XCTAssertEqual(TrackScreenModel(session.screen(), receiverHasG: false).coach?.text, "Level with best")
         XCTAssertEqual(speaker.said.first, "Best lap, 40 point 0")
+        XCTAssertTrue(speaker.said.contains("level with best"), "\(speaker.said)")
         XCTAssertTrue(session.stop())
     }
 
