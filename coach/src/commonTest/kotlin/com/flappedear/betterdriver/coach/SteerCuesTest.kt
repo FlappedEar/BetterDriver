@@ -106,7 +106,7 @@ class SteerCuesTest {
         assertEquals(listOf<SteerAdvice>(SteerAdvice.Oversteer), cornerAdvice(caught, target, left).map(::steer))
         // On a short straight an apex speed cue says the same, never "throttle earlier" (FBBD-502).
         assertEquals(Advice.Steer(SteerAdvice.Oversteer), speedCause(caught, target, left))
-        assertEquals(SteerAdvice.OpenEarlier(10), steer(speedCause(late, target, left)!!))
+        assertEquals(exit[1], speedCause(late, target, left))
         // A corner in pieces is said when nothing else is at the apex.
         val sawing = pass(steering = wheel(corrections = 2))
         assertEquals(listOf<SteerAdvice>(SteerAdvice.Smoother), cornerAdvice(sawing, target, left).map(::steer))
