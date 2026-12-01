@@ -40,6 +40,7 @@ import com.flappedear.betterdriver.coach.focusRecord
 import com.flappedear.betterdriver.coach.CoachEvents
 import com.flappedear.betterdriver.coach.resultLine
 import com.flappedear.betterdriver.coach.keepExerciseOutcome
+import com.flappedear.betterdriver.coach.answerExercise as keepAnswer
 import com.flappedear.betterdriver.coach.exerciseCards as sharedExerciseCards
 import com.flappedear.betterdriver.coach.notSaid
 import com.flappedear.betterdriver.coach.rememberCueCounts
@@ -281,7 +282,7 @@ class ReviewLibrary(base: String) {
     @Suppress("TooGenericExceptionCaught") // An answer that cannot be saved leaves the card as it was.
     fun answerExercise(result: ExerciseResultUi, answer: String?, id: String): ExerciseCardsUi? {
         try {
-            focus.answerQuestion(result.trackId, result.sourceSessionId, answer)
+            keepAnswer(focus, result.trackId, result.sourceSessionId, id, answer)
             logInfo(FocusTag, "exercise.answer session=${result.sourceSessionId} answer=${answer ?: "-"}")
         } catch (e: Exception) {
             logLine(CoreLog.LevelWarn, FocusTag, "exercise answer of ${result.sourceSessionId} not saved", e)

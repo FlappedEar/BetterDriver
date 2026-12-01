@@ -196,3 +196,29 @@ fun ExerciseOutcome.resultLine(): String =
         " section=${sectionDeltaSeconds?.let { fixed(it, 2) } ?: "-"}" +
         " downstream=${downstreamDeltaSeconds?.let { fixed(it, 2) } ?: "-"} asked=$asked" +
         " algorithm=$algorithm validated=$validated"
+
+/**
+ * Keeps [answer] to the question after the exercise picked after session [sourceSessionId] at
+ * [trackId], or clears it when null (FBBD-419), then drops from session [drivenSessionId]'s proposals,
+ * while none of them is picked, a brake-to-throttle gap the answers now explain: the pick card never
+ * offers what was just explained. A gap an answer no longer explains comes back when the session is
+ * analysed again. Returns the source record as saved; null when it asked no question. The same on
+ * Android and iOS.
+ */
+fun answerExercise(
+    store: SessionFocusStore,
+    trackId: String,
+    sourceSessionId: String,
+    drivenSessionId: String,
+    answer: String?,
+): SessionFocusRecord? {
+    val answered = store.answerQuestion(trackId, sourceSessionId, answer) ?: return null
+    val history = store.history(trackId)
+    val driven = history.firstOrNull { it.sessionId == drivenSessionId }?.takeIf { it.exercisePick == null }
+    if (driven != null) {
+        val explained = explainedGaps(history.filter { it.sessionId != drivenSessionId })
+        val kept = driven.exercises.filterNot { it.kind == ExerciseBrakeToThrottle && it.corner in explained }
+        store.replaceProposals(trackId, drivenSessionId, kept)
+    }
+    return answered
+}

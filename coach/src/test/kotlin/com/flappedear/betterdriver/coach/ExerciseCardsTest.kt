@@ -5,6 +5,7 @@ package com.flappedear.betterdriver.coach
 import com.flappedear.betterdriver.analysis.learning.BrakeToThrottleGaps
 import com.flappedear.betterdriver.analysis.learning.GapObservation
 import com.flappedear.betterdriver.analysis.learning.SessionLearning
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -85,5 +86,31 @@ class ExerciseCardsTest {
         assertTrue(f.answers.isEmpty())
         // Not on the session it was picked after.
         assertNull(exerciseCards("sim", history, "s1")?.result)
+    }
+
+    @Test
+    fun `an answer that explains the gap drops it from the next pick card at once`() {
+        val dir = Files.createTempDirectory("answer").toFile()
+        try {
+            val store = SessionFocusStore(dir.path)
+            val s1 = record("s1", 1)
+            val id = s1.exercises.single().id
+            val notDone = ExerciseOutcome("s2", id, OutcomeNotDone, asked = true)
+            store.save(s1.copy(exercisePick = ExercisePick(id, 5), exerciseOutcome = notDone))
+            store.save(record("s2", 2))
+            assertEquals(1, exerciseCards("sim", store.history("sim"), "s2")!!.pick!!.options.size)
+            val answered = answerExercise(store, "sim", "s1", "s2", AnswerOnPurpose)
+            assertEquals(AnswerOnPurpose, answered?.exerciseOutcome?.answer)
+            // The gap was the only proposal: no pick card is left.
+            assertNull(exerciseCards("sim", store.history("sim"), "s2")?.pick)
+            assertTrue(store.get("sim", "s2")!!.exercises.isEmpty())
+            // A session already picked keeps its proposals as picked.
+            store.save(record("s3", 3))
+            store.pickExercise("sim", "s3", store.get("sim", "s3")!!.exercises.single().id, 6)
+            answerExercise(store, "sim", "s1", "s3", AnswerCarMoving)
+            assertEquals(1, store.get("sim", "s3")!!.exercises.size)
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 }

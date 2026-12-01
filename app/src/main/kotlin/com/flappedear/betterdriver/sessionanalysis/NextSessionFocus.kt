@@ -8,6 +8,7 @@ import com.flappedear.betterdriver.coach.CornerPick
 import com.flappedear.betterdriver.coach.SessionFocusStore
 import com.flappedear.betterdriver.coach.Verbosity
 import com.flappedear.betterdriver.coach.coaches
+import com.flappedear.betterdriver.coach.answerExercise as keepAnswer
 import com.flappedear.betterdriver.coach.exerciseCards
 import com.flappedear.betterdriver.coach.focusRecord
 import com.flappedear.betterdriver.coach.keepExerciseOutcome
@@ -107,7 +108,7 @@ internal fun answerExercise(
 ): ExerciseCardsUi? {
     try {
         AppDataGate.writeIfCurrent(AppDataGate.epoch) {
-            store.answerQuestion(result.trackId, result.sourceSessionId, answer)
+            keepAnswer(store, result.trackId, result.sourceSessionId, sessionId, answer)
             DebugLog.i(Tag, "exercise.answer session=${result.sourceSessionId} answer=${answer ?: "-"}")
         }
     } catch (e: IOException) {
