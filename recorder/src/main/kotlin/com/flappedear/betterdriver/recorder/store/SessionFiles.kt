@@ -3,8 +3,12 @@ package com.flappedear.betterdriver.recorder.store
 import com.flappedear.betterdriver.recorder.SessionInfo
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.nio.channels.FileChannel
 import java.nio.channels.OverlappingFileLockException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.util.Properties
 
@@ -43,9 +47,19 @@ object SessionFiles {
             out.write(bytes)
             out.fd.sync()
         }
-        if (!tmp.renameTo(target)) {
+        // Replacing, not File.renameTo: on Windows that fails when the target exists, so the import's second
+        // metadata write failed there (Virtual BetterDriver, FBBD-493).
+        try {
+            try {
+                Files.move(
+                    tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } catch (e: IOException) {
             tmp.delete()
-            error("could not rename ${tmp.path} to ${target.path}")
+            error("could not rename ${tmp.path} to ${target.path}: ${e.message}")
         }
         syncDir(target.parentFile)
     }
