@@ -15,6 +15,8 @@ import com.flappedear.betterdriver.recorder.log.logLine
 import com.flappedear.betterdriver.coach.model.ModelCoach
 import com.flappedear.betterdriver.coach.model.ModelJob
 import com.flappedear.betterdriver.coach.model.ModelOptions
+import com.flappedear.betterdriver.coach.model.OrthoFetch
+import com.flappedear.betterdriver.coach.model.mapVenue
 import com.flappedear.betterdriver.coach.model.SessionCar
 import com.flappedear.betterdriver.coach.model.runModelJob
 import com.flappedear.betterdriver.timing.geo.LocalFrame
@@ -131,6 +133,11 @@ class CoachRun(
      * lap (FBBD-514). Null where the platform gives none: the model line then stays off.
      */
     private val background: (((() -> Unit)) -> Unit)? = null,
+    /**
+     * Fetches the aerial images a venue map is made from (FBBD-515). Null where the platform has
+     * none yet: the model line then runs only at a venue already on the device.
+     */
+    private val ortho: OrthoFetch? = null,
     /** Hears the coach line each time it changes. */
     private val onStatus: (CoachStatus) -> Unit = {},
 ) {
@@ -205,6 +212,7 @@ class CoachRun(
         )
         coach = c
         model = coached?.let(::modelAt)
+        if (model == null && coached != null && reference != null) mapVenue(coached, reference)
         if (on) logStart(track, reference, focusPicks.size)
         reportWork(exercise, plan, focus?.takeIf { focusPicks.isNotEmpty() })
         updateStatus(c.status)
@@ -313,6 +321,34 @@ class CoachRun(
         logInfo(Tag, "model line observing at ${track.name}: venue ${venue.id}, geometry ${venue.geometryVersion}")
         val car = SessionCar(sessionId, nowUtcMillis()) { Conditions(surface ?: Surface.Dry, source = "weather") }
         return ModelRun(venue, car, worker, post, ::failed) { t, text -> report(t, CoachEvents.MODEL, text) }
+    }
+
+    /**
+     * No venue map of [track] is on the device yet: one is made on the worker from the national
+     * orthophoto around [reference]'s lap (FBBD-515) and kept, and the model line starts with it
+     * when it is ready, in this session or the next. Without a network nothing is kept and the
+     * next session tries again.
+     */
+    @Suppress("TooGenericExceptionCaught") // Whatever the making throws, the coach goes on without the map.
+    private fun mapVenue(track: Track, reference: CoachReference) {
+        val worker = background
+        val fetch = ortho
+        if (worker == null || fetch == null || folders.venues.isEmpty()) return
+        val utc = nowUtcMillis()
+        worker {
+            try {
+                val venue = mapVenue(track, reference, fetch, utc)
+                if (venue == null) {
+                    logInfo(Tag, "no venue map of ${track.name}: outside the orthophoto, not fetched or not readable")
+                } else {
+                    VenueStore(folders.venues).save(venue)
+                    logInfo(Tag, "venue map of ${track.name} made: ${venue.id}, ${venue.uncertain.size} unsure zones")
+                    post { if (model == null) model = modelAt(track) }
+                }
+            } catch (e: Exception) {
+                post { failed(e) }
+            }
+        }
     }
 
     /** The venue map nearest [track]'s middle, within the track's own reach; a store that cannot be read has none. */

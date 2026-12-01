@@ -135,6 +135,7 @@ class CoachService : Service() {
             { t, kind, text -> report(a, t, kind, text) },
             // The model line's sums after each lap (FBBD-514), off the thread the cues are timed on.
             background = { r -> modelWorker.execute(r) },
+            ortho = OrthoImages,
         ) { status -> sendStatus(a, status) }
         live?.let { a.run.delays.measured("live", it.output, it.millis) }
         clip?.let { a.run.delays.measured("clip", it.output, it.millis) }
