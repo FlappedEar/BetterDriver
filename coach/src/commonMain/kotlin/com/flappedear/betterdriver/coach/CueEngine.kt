@@ -845,12 +845,14 @@ class CueEngine(
     /**
      * The corner the lap just driven lost most time in (FBBD-504): its pass
      * slowest against the corner's fastest one until then, by at least [LostInMicros]; null while
-     * learning, with corner cues off, or when no corner lost that much. A pass too weak to coach from
+     * learning, on a [wet] track, with corner cues off, or when no corner lost that much. A pass too weak to coach from
      * is left out; one driven cooling down is not among the lap's passes.
      */
     private fun lostMostIn(): Corner? {
         val b = book
-        if (b == null || settings.verbosity < Verbosity.Focus || timedLaps < learningLaps) return null
+        // A wet track (FBBD-403): the dry targets say nothing about where this lap lost time.
+        val coaching = settings.verbosity >= Verbosity.Focus && timedLaps >= learningLaps
+        if (b == null || wet || !coaching) return null
         val worst = lapPasses.filterNot { it.unusable() }.mapNotNull { pass ->
             val fastest = b.targets.getOrNull(pass.corner - 1)?.takeIf { it !== pass }
             fastest?.let { pass to pass.timeMicros - it.timeMicros }

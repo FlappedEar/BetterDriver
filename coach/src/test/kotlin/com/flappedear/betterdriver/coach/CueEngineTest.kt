@@ -255,6 +255,10 @@ class CueEngineTest {
         )
         assertTrue(run.cues.all { CueClips.covers(it.text) }, run.cues.joinToString { it.text })
         assertOutsideBrakingZones(drive, run.cues, paces, 0)
+        // On a wet track the dry targets name no corner either.
+        val wet = CueEngine(track, CoachSettings(Verbosity.Full), reference()).also { it.wet = true }
+        val wetTimes = run(wet, drive).cues.filter { it.kind == CueKind.LapTime }.associate { it.lap to it.text }
+        assertTrue(Regex("""plus \d tenths?""").matches(wetTimes.getValue(6)), "times: $wetTimes")
         // With lap times only, no corner is named.
         val quiet = run(CueEngine(track, CoachSettings(Verbosity.LapTimes), reference()), drive)
         val quietTimes = quiet.cues.filter { it.kind == CueKind.LapTime }.associate { it.lap to it.text }
