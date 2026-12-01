@@ -102,16 +102,31 @@ class CornerNamesTest {
         val path = r.path()
         val starts = assertNotNull(identity.place(frame, path.points, path.along))
         val corners = identifyCorners(r.corners, path, frame, identity)
+        val lap = path.lengthMeters
         // At each apex, the track corner's number, as the matched corners say.
-        corners.forEach { c -> assertEquals(c.label, numberAlong(identity, starts, c.apexAt), "corner ${c.number}") }
+        corners.forEach { c ->
+            assertEquals(c.label, numberAlong(identity, starts, c.apexAt, lap), "corner ${c.number}")
+        }
         // On a straight, the nearer corner: just after corner 3 ends, 3; just before corner 4 starts, 4.
         val straight = identity.segments.indexOfFirst { it.kind == SegmentKind.Straight && it.number == 2 }
         val from = starts[straight]
         val to = starts[straight + 1]
-        assertEquals(3, numberAlong(identity, starts, from + 1))
-        assertEquals(4, numberAlong(identity, starts, to - 1))
+        assertEquals(3, numberAlong(identity, starts, from + 1, lap))
+        assertEquals(4, numberAlong(identity, starts, to - 1, lap))
         // Starts that are not in lap order: no number to give, the coach's own stays.
         val swapped = starts.toMutableList().also { val t = it[2]; it[2] = it[3]; it[3] = t }
-        assertNull(numberAlong(identity, swapped, 10.0))
+        assertNull(numberAlong(identity, swapped, 10.0, lap))
+    }
+
+    @Test
+    fun `a corner across the start-finish line is found on both sides of it`() {
+        val r = reference()
+        val path = r.path()
+        val lap = path.lengthMeters
+        val starts = assertNotNull(identity.place(frame, path.points, path.along))
+        // Corners 1–2 start 10 m before the line: the lap's first metres are still in them.
+        val across = starts.mapIndexed { i, m -> if (i == 0) (lap - 10.0) else m }
+        assertEquals(1, numberAlong(identity, across, 5.0, lap))
+        assertEquals(1, numberAlong(identity, across, lap - 5.0, lap))
     }
 }
