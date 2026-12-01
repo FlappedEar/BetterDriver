@@ -24,22 +24,25 @@ internal object OrthoImages : OrthoFetch {
         connection.connectTimeout = ConnectMs
         connection.readTimeout = ReadMs
         try {
-            val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
-            if (bitmap == null || bitmap.width != tile.widthPx || bitmap.height != tile.heightPx) {
-                DebugLog.i(Tag, "image ${tile.col},${tile.row} not usable: http ${connection.responseCode}")
-                null
-            } else {
-                val pixels = IntArray(tile.widthPx * tile.heightPx)
-                bitmap.getPixels(pixels, 0, tile.widthPx, 0, 0, tile.widthPx, tile.heightPx)
-                bitmap.recycle()
-                for (i in pixels.indices) pixels[i] = pixels[i] and Colours
-                pixels
-            }
+            colours(connection, tile)
         } finally {
             connection.disconnect()
         }
     } catch (e: IOException) {
         DebugLog.i(Tag, "image ${tile.col},${tile.row} not fetched: $e")
         null
+    }
+
+    private fun colours(connection: HttpURLConnection, tile: OrthoTile): IntArray? {
+        val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
+        if (bitmap == null || bitmap.width != tile.widthPx || bitmap.height != tile.heightPx) {
+            DebugLog.i(Tag, "image ${tile.col},${tile.row} not usable: http ${connection.responseCode}")
+            return null
+        }
+        val pixels = IntArray(tile.widthPx * tile.heightPx)
+        bitmap.getPixels(pixels, 0, tile.widthPx, 0, 0, tile.widthPx, tile.heightPx)
+        bitmap.recycle()
+        for (i in pixels.indices) pixels[i] = pixels[i] and Colours
+        return pixels
     }
 }
