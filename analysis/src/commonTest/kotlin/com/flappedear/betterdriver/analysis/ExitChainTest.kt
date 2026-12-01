@@ -74,7 +74,7 @@ class ExitChainTest {
     private fun ExitChain.role(link: ChainLink) = assertNotNull(step(link), "$link").role
 
     @Test
-    fun `braking earlier and slower at the apex starts at the braking, and the exit and straight follow`() {
+    fun `braking earlier and slower at the apex starts at the braking and the exit and straight follow`() {
         val chain = assertNotNull(exitChain(corner(Pass(brake = 15.0, apexKmh = 56.0), Pass())))
         assertEquals(ChainLink.Brake, chain.origin)
         assertEquals(ChainRole.Origin, chain.role(ChainLink.Brake))
@@ -93,7 +93,7 @@ class ExitChainTest {
     }
 
     @Test
-    fun `in faster and on the throttle later starts at the slowest point, the throttle follows`() {
+    fun `in faster and on the throttle later starts at the slowest point the throttle follows`() {
         val chain = assertNotNull(exitChain(corner(Pass(apexKmh = 63.0, throttle = 135.0), Pass())))
         assertEquals(ChainLink.Apex, chain.origin)
         assertEquals(3.0, chain.step(ChainLink.Apex)!!.kmh!!, 0.1)
@@ -114,7 +114,7 @@ class ExitChainTest {
     }
 
     @Test
-    fun `back on the throttle no later and still slower out names the exit, not the pedals`() {
+    fun `back on the throttle no later and still slower out names the exit not the pedals`() {
         val chain = assertNotNull(exitChain(corner(Pass(throttle = 105.0, pull = 0.22), Pass())))
         assertEquals(ChainLink.Exit, chain.origin)
         assertEquals(ChainRole.Same, chain.role(ChainLink.Throttle))
@@ -151,7 +151,7 @@ class ExitChainTest {
     }
 
     @Test
-    fun `braking early with an exit as fast as the target's keeps the loss in the braking`() {
+    fun `braking early with an exit as fast as the targets keeps the loss in the braking`() {
         val chain = assertNotNull(exitChain(corner(Pass(brake = 10.0), Pass())))
         assertEquals(ChainLink.Brake, chain.origin)
         assertTrue(!chain.slowExit)
@@ -160,7 +160,7 @@ class ExitChainTest {
     }
 
     @Test
-    fun `a link without its data is left out, and no time to find gives no chain`() {
+    fun `a link without its data is left out and no time to find gives no chain`() {
         val noPedal = corner(Pass(throttle = 135.0, throttlePct = null), Pass(throttlePct = null))
         val chain = assertNotNull(exitChain(noPedal))
         assertNull(chain.step(ChainLink.Wheel))
@@ -170,7 +170,7 @@ class ExitChainTest {
     }
 
     @Test
-    fun `points read from the lap's start after the start and finish line are not the pass`() {
+    fun `points read from the laps start after the start and finish line are not the pass`() {
         val yours = Pass(throttle = 135.0).plan()
         // From 250 m on the lap ended: its points come from the start of the lap, earlier in time.
         val wrapped = yours.copy(
