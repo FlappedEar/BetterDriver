@@ -1224,7 +1224,7 @@ class CueEngine(
 
     /**
      * The cue at [corner] towards a target beyond the own [target] (FBBD-505): the corner's theoretical
-     * best when faster than it, else the rival's pass; null when neither asks for anything.
+     * best when faster than it, else the rival's pass when faster than it; null when neither asks for anything.
      */
     @Suppress("LongParameterList") // The corner, the passes and where held-back cues go.
     private fun furtherCue(
@@ -1238,7 +1238,8 @@ class CueEngine(
         val i = corner.number - 1
         return b.ideal(i)?.takeIf { it.timeMicros < target.timeMicros }
             ?.let { targetCue(b, corner, now, last, it, TargetSource.Ideal, held) }
-            ?: b.rival(i)?.let { targetCue(b, corner, now, last, it, TargetSource.Rival, held) }
+            ?: b.rival(i)?.takeIf { it.timeMicros < target.timeMicros }
+                ?.let { targetCue(b, corner, now, last, it, TargetSource.Rival, held) }
     }
 
     /**

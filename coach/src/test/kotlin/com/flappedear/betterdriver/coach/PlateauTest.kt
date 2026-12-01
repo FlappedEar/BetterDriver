@@ -121,6 +121,11 @@ class PlateauTest {
         }
         val read = assertNotNull(CoachEvents.parseCue(0, CoachEvents.cueText(cues.first())))
         assertEquals(TargetSource.Rival, read.source)
+        // A rival slower through the corner than the driver's own target is no target there.
+        val slower = tracedLaps(track, sim.drive(List(2) { earlyBrake(1).copy(earlierM = listOf(0.0, 40.0, 0.0, 0.0)) })
+            .fixes.asSequence()).first { it.lap.countsForBest }
+        val none = run(CueEngine(track, CoachSettings(Verbosity.Full), rival = slower), paces)
+        assertEquals(emptyList(), none.filter { it.kind == CueKind.Corner }.map { it.text })
     }
 
     @Test
