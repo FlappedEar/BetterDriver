@@ -12,7 +12,7 @@ import com.flappedear.betterdriver.timing.steering.SteerAdvice
  * stepped out, that warning instead. Only a change that passes [keep] (FBBD-410: what the last pass
  * still needs). Null when none of them shows.
  */
-@Suppress("LongParameterList") // The passes, the corner, the gear and which advice to keep.
+@Suppress("LongParameterList", "ReturnCount") // The passes, the corner, the gear, the advice to keep; no loss, rear out.
 fun speedCause(
     pass: CornerPass,
     target: CornerPass,
