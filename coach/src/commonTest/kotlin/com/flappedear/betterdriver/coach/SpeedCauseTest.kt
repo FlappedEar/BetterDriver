@@ -65,6 +65,27 @@ class SpeedCauseTest {
     }
 
     @Test
+    fun `only what the last pass still needs - FBBD-410`() {
+        val third = pass.copy(apexRpm = rpm(72.0, 3), pickupAt = 190.0)
+        val second = target.copy(apexRpm = rpm(80.0, 2))
+        // The last pass was already in second and on the throttle in time: no gear, no throttle to ask for.
+        val last = pass.copy(apexRpm = rpm(72.0, 2), pickupAt = 170.0)
+        val keep = { a: Advice -> stillNeedsCause(a, last, second, corner, gearbox = gearbox) }
+        assertNull(speedCause(third, second, corner, gearbox = gearbox, keep = keep))
+        // Still in third but on the throttle in time: the gear only.
+        val stillThird = last.copy(apexRpm = rpm(72.0, 3))
+        val keepGear = { a: Advice -> stillNeedsCause(a, stillThird, second, corner, gearbox = gearbox) }
+        assertEquals(Advice.Gear(2), speedCause(third, second, corner, gearbox = gearbox, keep = keepGear))
+        // In second, still late on the throttle: the throttle.
+        val lateOnly = last.copy(pickupAt = 190.0)
+        val keepThrottle = { a: Advice -> stillNeedsCause(a, lateOnly, second, corner, gearbox = gearbox) }
+        assertEquals(
+            Advice.Throttle(20, afterApex = 10),
+            speedCause(third, second, corner, gearbox = gearbox, keep = keepThrottle),
+        )
+    }
+
+    @Test
     fun `nothing in the data - the braking that scrubbed the speed`() {
         assertNull(speedCause(pass, target, corner, gearbox = gearbox))
         val a = Advice.CarrySpeed(8, goalKmh = 80)

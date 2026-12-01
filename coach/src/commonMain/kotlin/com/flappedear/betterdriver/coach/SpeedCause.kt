@@ -9,26 +9,46 @@ import com.flappedear.betterdriver.timing.steering.SteerAdvice
  * the gear): what [pass] did differently from [target], as data shows it. First a lower gear: the line
  * plan's ([gearChange]) or the one [target] was in at its slowest point ([targetGear]); then the
  * throttle back on earlier ([pickupChange]); then straightening earlier ([steerChange]). When the rear
- * stepped out, that warning instead. Null when none of them shows.
+ * stepped out, that warning instead. Only a change that passes [keep] (FBBD-410: what the last pass
+ * still needs). Null when none of them shows.
  */
+@Suppress("LongParameterList") // The passes, the corner, the gear and which advice to keep.
 fun speedCause(
     pass: CornerPass,
     target: CornerPass,
     corner: Corner,
     plannedGear: Int? = null,
     gearbox: Gearbox? = null,
+    keep: (Advice) -> Boolean = { true },
 ): Advice? {
     if (pass.timeMicros - target.timeMicros < MinLossMicros) return null
     val steer = steerChange(pass, target, corner)
     // The rear stepped out: "gentler throttle" stays, never "throttle earlier" in its place (as in cornerAdvice).
-    if (SteerAdvice.Oversteer in steer) return Advice.Steer(SteerAdvice.Oversteer)
+    if (SteerAdvice.Oversteer in steer) return Advice.Steer(SteerAdvice.Oversteer).takeIf(keep)
     val gear = gearChange(pass, plannedGear, gearbox) ?: targetGear(pass, target, gearbox)
     val pickup = pickupChange(pass, target)?.takeIf { it > 0 }
     val open = steer.firstOrNull { it is SteerAdvice.OpenEarlier }
-    return gear?.let { Advice.Gear(it) }
-        ?: pickup?.let { Advice.Throttle(it, afterApex = pickupAfterApex(target)) }
-        ?: open?.let { Advice.Steer(it) }
+    return listOfNotNull(
+        gear?.let { Advice.Gear(it) },
+        pickup?.let { Advice.Throttle(it, afterApex = pickupAfterApex(target)) },
+        open?.let { Advice.Steer(it) },
+    ).firstOrNull(keep)
 }
+
+/**
+ * Whether the [last] pass still needs [cause] ([speedCause] of the usual pass, FBBD-410): [stillNeeds],
+ * and for a gear the faster pass was in, [last] still in a higher one.
+ */
+@Suppress("LongParameterList") // As stillNeeds.
+fun stillNeedsCause(
+    cause: Advice,
+    last: CornerPass,
+    target: CornerPass,
+    corner: Corner,
+    plannedGear: Int? = null,
+    gearbox: Gearbox? = null,
+): Boolean = stillNeeds(cause, last, target, corner, plannedGear, gearbox) ||
+    (cause is Advice.Gear && targetGear(last, target, gearbox)?.let { it <= cause.gear } == true)
 
 /**
  * The gear [target] was in at its slowest point by [gearbox], when lower than [pass]'s there (Arek,

@@ -994,13 +994,29 @@ class CueEngine(
         )
     }
 
-    /** What [cue]'s pass did to lose its apex speed ([speedCause]), for a precise [Advice.CarrySpeed] cue only. */
+    /** The last lap's pass of corner [i], or when the last lap was cooled down there, the lap before's at race pace. */
+    private fun lastAtPace(b: CornerBook, i: Int, lap: Int): CornerPass? {
+        val recent = b.lastPass[i]?.takeIf { it.lap == lap - 1 }
+        return b.lastAtPace[i]?.takeIf { recent != null && (it === recent || it.lap == lap - 2) }
+    }
+
+    /**
+     * What [cue]'s usual pass did to lose its apex speed ([speedCause]), for a precise [Advice.CarrySpeed]
+     * cue only, and only what the last pass still needs ([stillNeedsCause], FBBD-410).
+     */
+    @Suppress("ReturnCount") // No book, no apex speed cue, or no passes: no cause.
     private fun causeOfSpeed(cue: Cue, corner: Corner): Advice? {
+        val b = book ?: return null
         val pass = cue.before
         val target = cue.target
-        val a = cue.advice as? Advice.CarrySpeed
-        if (a?.precise != true || pass == null || target == null) return null
-        return speedCause(pass, target, corner, book?.plannedGear(corner.number - 1), gearbox)
+        val last = lastAtPace(b, corner.number - 1, cue.lap)
+        val speed = (cue.advice as? Advice.CarrySpeed)?.takeIf { it.precise }
+        if (speed == null || pass == null || target == null) return null
+        if (last == null) return null
+        val planned = b.plannedGear(corner.number - 1)
+        return speedCause(pass, target, corner, planned, gearbox) {
+            stillNeedsCause(it, last, target, corner, planned, gearbox)
+        }
     }
 
     /**
@@ -1062,8 +1078,7 @@ class CueEngine(
         val i = corner.number - 1
         val lap = laps.timer.lapNumber
         // The last lap's pass, or when the last lap was cooled down there, the lap before's at race pace.
-        val recent = b.lastPass[i]?.takeIf { it.lap == lap - 1 }
-        val last = b.lastAtPace[i]?.takeIf { recent != null && (it === recent || it.lap == lap - 2) }
+        val last = lastAtPace(b, i, lap)
         val target = b.confirmed(i)?.takeIf { it !== last }
         exercise?.advice?.let { return exerciseCue(b, corner, now, lap, last, it) }
         if (last == null || target == null || !mayCue(b, corner, lap)) return null
