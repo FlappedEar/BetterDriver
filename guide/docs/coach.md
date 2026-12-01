@@ -22,10 +22,13 @@ laps. Back out on the same day, it needs only one.
 
 ## What the cues sound like
 
-Corners are named by the lap analysis's numbers ("Turn 3"). A cue says the change from your last
-pass, every number with its unit, with up to two things per cue. The braking point itself is said
-only when it is counted to the corner's start, a place you can see; on a track whose corners have
-no start yet, you hear the change alone ("Turn 3, brake 10 metres later").
+Corners are named by the lap analysis's numbers ("Turn 3"), counted from the start/finish line,
+the same on every lap and every session. A corner you gave a name in the track editor is said by
+that name instead ("Remus, brake 10 metres later"); a named corner's cue is spoken by live
+text-to-speech, as names have no pre-rendered clips. A cue says the change from your last pass,
+every number with its unit, with up to two things per cue. The braking point itself is said only
+when it is counted to the corner's start, a place you can see; where a corner has no start, you
+hear the change alone ("Turn 3, brake 10 metres later").
 
 | Cue | Example |
 | --- | --- |

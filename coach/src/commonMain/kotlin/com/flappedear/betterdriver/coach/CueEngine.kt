@@ -353,7 +353,7 @@ private fun praiseFor(
     } else {
         Cue(
             0, now, pass.lap, CueKind.Praise, phrases.praise(corner, kind), corner.number,
-            before = if (worked) result?.cue?.before else fastest, turn = corner.label,
+            before = if (worked) result?.cue?.before else fastest, turn = corner.label, turnName = corner.name,
             cornerId = corner.cornerId, praise = kind, praised = pass,
         )
     }
@@ -1009,7 +1009,7 @@ class CueEngine(
             return null
         }
         val turns = corners.map { it.label }
-        val text = phrases.plan(turns)
+        val text = phrases.plan(turns, corners.map { it.name })
         val next = along?.let(b::next)
         val time = next?.let { speech.timeTo(b.map.path, along, b.zoneStart(it)) }
         val fits = if (next != null) {
@@ -1067,7 +1067,8 @@ class CueEngine(
         return asked.firstOrNull()?.let { advice ->
             Cue(
                 0, now, lap, CueKind.Corner, phrases.corner(corner, advice, also), corner.number, advice, usual, target,
-                turn = corner.label, cornerId = corner.cornerId, confidence = confidence, doubts = doubts, also = also,
+                turn = corner.label, turnName = corner.name, cornerId = corner.cornerId, confidence = confidence,
+                doubts = doubts, also = also,
             )
         }
     }
@@ -1090,7 +1091,7 @@ class CueEngine(
         if (last == null || last.unusable() || !mayCue(b, corner, lap)) return null
         return Cue(
             0, now, lap, CueKind.Corner, phrases.corner(corner, advice), corner.number, advice, last,
-            turn = corner.label, cornerId = corner.cornerId,
+            turn = corner.label, turnName = corner.name, cornerId = corner.cornerId,
         )
     }
 
