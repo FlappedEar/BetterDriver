@@ -42,7 +42,9 @@ hear the change alone ("Turn 3, brake 10 metres later").
 | Today's plan | On the out-lap, once: "Today, turns 9, 1 and 4". |
 
 When the straight is too short for the whole cue, you hear the change alone ("Turn 3, brake 10
-metres later", "Turn 3, carry more speed"). Numbers from 100 to 999 are said the way track people say them ("1 50", "1 oh 5").
+metres later"). An apex speed cue then says what your faster pass did differently: a lower gear
+("Turn 3, third"), the throttle back on earlier ("Turn 3, throttle 10 metres before the apex") or
+straightening earlier; with none of them in the data, "Turn 3, brake less". Numbers from 100 to 999 are said the way track people say them ("1 50", "1 oh 5").
 
 For a car with OBD-II engine speed, the coach can add a gear to the cue: "Turn 7, brake 10 metres
 later, second", where a lower gear pulls clearly harder at that apex speed and still has room to rev.

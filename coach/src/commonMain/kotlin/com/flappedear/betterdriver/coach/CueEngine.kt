@@ -1045,11 +1045,19 @@ class CueEngine(
         return cue
     }
 
-    /** Shorter forms of [cue], shortest said first: its target alone, then each of a cue of two alone. */
+    /**
+     * Shorter forms of [cue], the first that fits is said: for an apex speed cue, what to change for
+     * it ([speedCause], FBBD-502) with its number, then without; its target alone; then each of a cue
+     * of two alone.
+     */
     private fun shorter(cue: Cue): List<Cue> {
         val corner = cue.corner?.let { book?.map?.corners?.getOrNull(it - 1) }
         val second = cue.also
-        return listOfNotNull(
+        val cause = corner?.let { c ->
+            causeOfSpeed(cue, c)?.let { listOf(it, it.withPrecision(false)) }.orEmpty()
+                .map { cue.copy(text = phrases.corner(c, it), advice = it, also = null) }.distinctBy { it.text }
+        }.orEmpty()
+        return cause + listOfNotNull(
             phrases.shortCorner(cue)?.let { cue.copy(text = it, also = null) },
             if (second != null && corner != null) {
                 cue.copy(text = phrases.corner(corner, second), advice = second, also = null)
@@ -1057,6 +1065,31 @@ class CueEngine(
                 null
             },
         )
+    }
+
+    /** The last lap's pass of corner [i], or when the last lap was cooled down there, the lap before's at race pace. */
+    private fun lastAtPace(b: CornerBook, i: Int, lap: Int): CornerPass? {
+        val recent = b.lastPass[i]?.takeIf { it.lap == lap - 1 }
+        return b.lastAtPace[i]?.takeIf { recent != null && (it === recent || it.lap == lap - 2) }
+    }
+
+    /**
+     * What [cue]'s usual pass did to lose its apex speed ([speedCause]), for a precise [Advice.CarrySpeed]
+     * cue only, and only what the last pass still needs ([stillNeedsCause], FBBD-410).
+     */
+    @Suppress("ReturnCount") // No book, no apex speed cue, or no passes: no cause.
+    private fun causeOfSpeed(cue: Cue, corner: Corner): Advice? {
+        val b = book ?: return null
+        val pass = cue.before
+        val target = cue.target
+        val last = lastAtPace(b, corner.number - 1, cue.lap)
+        val speed = (cue.advice as? Advice.CarrySpeed)?.takeIf { it.precise }
+        if (speed == null || pass == null || target == null) return null
+        if (last == null) return null
+        val planned = b.plannedGear(corner.number - 1)
+        return speedCause(pass, target, corner, planned, gearbox) {
+            stillNeedsCause(it, last, target, corner, planned, gearbox)
+        }
     }
 
     /**
@@ -1123,8 +1156,7 @@ class CueEngine(
         val i = corner.number - 1
         val lap = laps.timer.lapNumber
         // The last lap's pass, or when the last lap was cooled down there, the lap before's at race pace.
-        val recent = b.lastPass[i]?.takeIf { it.lap == lap - 1 }
-        val last = b.lastAtPace[i]?.takeIf { recent != null && (it === recent || it.lap == lap - 2) }
+        val last = lastAtPace(b, i, lap)
         val target = b.confirmed(i)?.takeIf { it !== last }
         exercise?.advice?.let { return exerciseCue(b, corner, now, lap, last, it) }
         if (last == null || target == null || !mayCue(b, corner, lap)) return null

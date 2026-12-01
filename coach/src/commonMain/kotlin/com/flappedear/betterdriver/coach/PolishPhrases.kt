@@ -66,8 +66,8 @@ object PolishPhrases : PhraseBook {
         val a = cue.advice
         val change = when {
             a != null && cue.also != null -> words(shortChange(a) ?: a)
-            // The apex speed with its unit is long to say: on a short straight, without the number.
-            a is Advice.CarrySpeed && a.precise -> "więcej prędkości"
+            // The apex speed with its unit is long to say: on a short straight, the braking that lost it.
+            a is Advice.CarrySpeed && a.precise -> "hamuj lżej"
             else -> shortChange(a)?.let { words(it) }
         }
         val heard = cue.heardTurn

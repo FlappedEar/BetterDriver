@@ -216,7 +216,7 @@ jobs:
       - name: Build the app and test APKs (in the background)
         run: |
           mkdir -p build
-          nohup bash -c './gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace > build/apk-build.log 2>&1; echo $? > build/apk-build.status' >/dev/null 2>&1 &
+          nohup .github/scripts/build-apks.sh >/dev/null 2>&1 &
       # Hardware acceleration for the emulator, as the emulator runner's README says.
       - name: Enable KVM
         run: |
@@ -277,6 +277,7 @@ jobs:
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
             build/apk-build.log
+            build/apk-build.first.log
           retention-days: 7
 
   # Arek's Demo track drive, done by CI instead of by him (FBBD-192): the Silesia Ring laps built into
@@ -307,7 +308,7 @@ jobs:
       - name: Build the app and test APKs (in the background)
         run: |
           mkdir -p build
-          nohup bash -c './gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace > build/apk-build.log 2>&1; echo $? > build/apk-build.status' >/dev/null 2>&1 &
+          nohup .github/scripts/build-apks.sh >/dev/null 2>&1 &
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -366,6 +367,7 @@ jobs:
           path: |
             build/replay-drive/
             build/apk-build.log
+            build/apk-build.first.log
           if-no-files-found: ignore
           retention-days: 14
 
