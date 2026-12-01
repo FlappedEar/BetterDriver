@@ -71,7 +71,8 @@ class GearCuesTest {
         // A pass so fast that 2nd would be near the top of the engine (110 km/h: 7 900 rpm): nothing.
         assertNull(gearChange(pass(110 / 3.6 * 177.0).copy(minKmh = 110.0), 2, gearbox))
         val asked = cornerAdvice(pass(inThird), target, left, 2, gearbox)
-        assertEquals(Advice.BrakeLater(10, at = metresBeforeCorner(110.0)), asked[0])
+        // The corner has no start: the change alone, never a distance to the apex (FBBD-502).
+        assertEquals(Advice.BrakeLater(10), asked[0])
         assertEquals(Advice.Gear(2), asked[1])
         // Not tied to a time lost: the car pulls harder in 2nd however fast the pass was.
         val quick = pass(inThird, time = 5_900_000)
@@ -99,6 +100,4 @@ class GearCuesTest {
         val vague = cue.copy(advice = Advice.Gear(3, precise = false), also = null)
         assertEquals(vague.advice, CoachEvents.parseCue(0, CoachEvents.cueText(vague))?.advice)
     }
-
-    private fun metresBeforeCorner(brakeAt: Double) = ((left.apexAt - brakeAt) / 10).toInt() * 10
 }

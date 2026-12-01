@@ -189,15 +189,17 @@ object Phrases : PhraseBook {
 
     /**
      * [cue] with its change only, for a straight too short for the whole cue: "Turn 3, brake 10
-     * metres later" without ", 100 before the turn" (FBBD-502); a cue with two things to change says
-     * the first alone (UI-170 B). Null when the cue is already short.
+     * metres later" without ", 100 before the turn" (FBBD-502), "Turn 3, carry more speed" without
+     * the km/h; a cue with two things to change says the first alone (UI-170 B). Null when the cue is
+     * already short.
      */
     override fun shortCorner(cue: Cue): String? {
         val a = cue.advice
-        val change = if (a != null && cue.also != null) {
-            words(shortChange(a) ?: a)
-        } else {
-            shortChange(a)?.let { words(it) }
+        val change = when {
+            a != null && cue.also != null -> words(shortChange(a) ?: a)
+            // The apex speed with its unit is long to say: on a short straight, without the number.
+            a is Advice.CarrySpeed && a.precise -> "carry more speed"
+            else -> shortChange(a)?.let { words(it) }
         }
         val turn = cue.heardTurn
         return if (change == null || turn == null) null else "Turn $turn, $change".takeIf { it != cue.text }

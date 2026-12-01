@@ -101,6 +101,8 @@ object CueClips {
                 )
             }.toTypedArray(),
             book.corner(corner, Advice.BrakeEarlier()),
+            // The short form of an apex speed cue, for a short straight (FBBD-502).
+            book.shortCorner(Cue(0, 0, 0, CueKind.Corner, "", 1, Advice.CarrySpeed(SampleNumber), turn = 1)) ?: "",
             // Said without the number below High confidence (FBBD-177).
             book.corner(corner, Advice.BrakeLater(SampleNumber, precise = false)),
             book.corner(corner, Advice.CarrySpeed(SampleNumber, precise = false)),

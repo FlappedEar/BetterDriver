@@ -64,10 +64,11 @@ object PolishPhrases : PhraseBook {
 
     override fun shortCorner(cue: Cue): String? {
         val a = cue.advice
-        val change = if (a != null && cue.also != null) {
-            words(shortChange(a) ?: a)
-        } else {
-            shortChange(a)?.let { words(it) }
+        val change = when {
+            a != null && cue.also != null -> words(shortChange(a) ?: a)
+            // The apex speed with its unit is long to say: on a short straight, without the number.
+            a is Advice.CarrySpeed && a.precise -> "więcej prędkości"
+            else -> shortChange(a)?.let { words(it) }
         }
         val heard = cue.heardTurn
         return if (change == null || heard == null) null else "${turn(heard)}, $change".takeIf { it != cue.text }
