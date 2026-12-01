@@ -41,6 +41,8 @@ const val MaxCueAgeMicros = 400_000L
  * has a session driven earlier the same day, so the coach only warms up (FBBD-190). [focus] is the
  * session focus the last analysed session at the track recommends, the primary first (FBBD-20), or
  * the line plan's focus (FBBD-306) with [focusSeconds], its time to find in each by CornerId.
+ * [rival] is a faster driver's lap at the track, a further target once the driver's own laps give
+ * no cue (FBBD-505).
  */
 @Suppress("LongParameterList") // What the coach knows at the start of a session, one parameter each.
 class CoachSession(
@@ -52,12 +54,13 @@ class CoachSession(
     focus: List<CornerPick> = emptyList(),
     focusSeconds: Map<String, Double> = emptyMap(),
     exercise: ExerciseProposal? = null,
+    rival: TracedLap? = null,
 ) {
     private val engine = track?.takeIf { coaches(it) && settings.verbosity != Verbosity.Off }
         ?.let {
             CueEngine(
                 it, settings, reference, picks = picks, sameDay = sameDay, focus = focus, focusSeconds = focusSeconds,
-                exercise = exercise,
+                exercise = exercise, rival = rival,
             )
         }
 
@@ -153,6 +156,7 @@ class CoachLines(private val phrases: PhraseBook) {
             cue.kind == CueKind.Praise && cue.praise == Praise.Worked && shown != null && shown.praise &&
                 shown.corner == turn -> shown
             cue.kind == CueKind.Plan -> CoachStatus(null, phrases.planLine(cue.turns, plannedSeconds))
+            cue.kind == CueKind.Refocus -> CoachStatus(null, phrases.refocusLine(cue.turns))
             else -> CoachStatus(turn, lineText(cue), cue.kind == CueKind.Praise)
         }
     }

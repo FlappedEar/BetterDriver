@@ -205,6 +205,7 @@ object CoachEvents {
         cue.praised?.let { append(" praised=").append(passText(it)) }
         if (cue.language != CoachLanguage.English) append(" lang=").append(cue.language.tag)
         cue.sayMicros?.let { append(" say_ms=").append(it / MicrosPerMilli) }
+        cue.source?.let { append(" src=").append(it.code) }
         append(" text=").append(cue.text)
     }
 
@@ -287,6 +288,7 @@ object CoachEvents {
             praised = corner?.let { c -> fields["praised"]?.let { parsePass(c, it) } },
             language = CoachLanguage.entries.firstOrNull { it.tag == fields["lang"] } ?: CoachLanguage.English,
             sayMicros = fields["say_ms"]?.toLongOrNull()?.let { it * MicrosPerMilli },
+            source = TargetSource.parse(fields["src"])?.takeIf { it != TargetSource.Own },
         )
     }.getOrNull()
 

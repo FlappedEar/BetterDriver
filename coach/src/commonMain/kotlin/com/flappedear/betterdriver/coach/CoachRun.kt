@@ -114,6 +114,8 @@ class CoachRun(
     private val report: (tMicros: Long, kind: String, text: String) -> Unit,
     /** Hears the coach line each time it changes. */
     private val onStatus: (CoachStatus) -> Unit = {},
+    /** A faster driver's lap at the track (FBBD-505): a further target once the driver's own laps give no cue. */
+    private val rival: TracedLap? = null,
 ) {
     /** The output delays measured in this session: the platform adds what it measures (FBBD-255). */
     val delays = SessionDelays(settings.audioDelayMillis)
@@ -179,7 +181,7 @@ class CoachRun(
         // Timed for the output the cues play on now: it may have changed since the start (FBBD-255).
         val c = CoachSession(
             settings.copy(audioDelayMillis = timing.millis), track, reference, picks, sameDay, focusPicks,
-            plan?.seconds.orEmpty(), exercise?.proposal,
+            plan?.seconds.orEmpty(), exercise?.proposal, rival,
         )
         coach = c
         if (on) logStart(track, reference, focusPicks.size)

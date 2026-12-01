@@ -302,9 +302,10 @@ data class CueDoubt(val code: String, val cap: Confidence, val text: String)
 
 /**
  * Why a cue was spoken. [Praise] (FBBD-243): a corner was done better. [Plan] (FBBD-307, UI-174 A):
- * on the out-lap, the corners the session works on.
+ * on the out-lap, the corners the session works on. [Refocus] (FBBD-505): corners that came into the
+ * focus for ones with nothing left to say.
  */
-enum class CueKind { Corner, LapTime, Praise, Plan }
+enum class CueKind { Corner, LapTime, Praise, Plan, Refocus }
 
 /**
  * What a praise said (FBBD-243, UI-93 C): a cue at the corner [Worked] (“that worked”), or the corner
@@ -356,6 +357,11 @@ data class Cue(
      * said; the log's sound start and end measure the real length against it.
      */
     val sayMicros: Long? = null,
+    /**
+     * For a corner cue, where its [target] came from when not the corner's own (FBBD-505): its
+     * theoretical best or a faster driver's lap; null for the own target.
+     */
+    val source: TargetSource? = null,
 ) {
     /** What a corner cue asks for: its advice, and the second one when it has one. */
     val asked: List<Advice> get() = listOfNotNull(advice, also)

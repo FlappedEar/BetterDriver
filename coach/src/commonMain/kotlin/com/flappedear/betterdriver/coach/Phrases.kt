@@ -34,6 +34,12 @@ interface PhraseBook {
     /** Its coach line: "Today: T9 · T1 · T4 · ≈ 1.0 s to find"; [seconds] null when not known. */
     fun planLine(turns: List<Int>, seconds: Double?): String
 
+    /** The corners that came into the focus (FBBD-505): "Now, Turn 8"; "Now, turns 8 and 3". */
+    fun refocus(turns: List<Int>): String
+
+    /** Its coach line: "Now: T8 · T3". */
+    fun refocusLine(turns: List<Int>): String
+
     /** [cue] with its target only, for a straight too short for the whole cue; null if there is none. */
     fun shortCorner(cue: Cue): String?
 
@@ -250,6 +256,13 @@ object Phrases : PhraseBook {
         1 -> "Today, ${turn(turns[0])}"
         else -> "Today, turns " + turns.dropLast(1).joinToString(", ") + " and " + turns.last()
     }
+
+    override fun refocus(turns: List<Int>): String = when (turns.size) {
+        1 -> "Now, ${turn(turns[0])}"
+        else -> "Now, turns " + turns.dropLast(1).joinToString(", ") + " and " + turns.last()
+    }
+
+    override fun refocusLine(turns: List<Int>): String = "Now: " + turns.joinToString(" \u00b7 ") { "T$it" }
 
     override fun planLine(turns: List<Int>, seconds: Double?): String =
         "Today: " + (turns.map { "T$it" } + listOfNotNull(seconds?.let { "\u2248 ${oneDecimal(it, false)} s to find" }))
