@@ -20,6 +20,12 @@ const val StaleLaps = 3
 /** A resting focus corner is out of the focus for this many laps, then comes back (FBBD-505). */
 const val RestLaps = 4
 
+/**
+ * The focus moved after [lap] (FBBD-505): [rested] focus corners had no cue for [StaleLaps] laps,
+ * [came] took their places (empty when no corner had time to find). Corner numbers as said.
+ */
+data class FocusMove(val lap: Int, val rested: List<Int>, val came: List<Int>)
+
 /** Passes of each corner kept for its theoretical best. */
 internal const val IdealHistory = 50
 

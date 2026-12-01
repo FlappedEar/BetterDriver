@@ -73,6 +73,9 @@ class CoachSession(
     /** Why the coach was quiet at the last fix (FBBD-202), so each new quiet spell is logged once. */
     private var quiet: String? = null
 
+    /** The focus move logged last (FBBD-505), so each is logged once. */
+    private var logged: FocusMove? = null
+
     /** The lap the coach went quiet on, so its end on that same lap is logged as a resume (FBBD-254). */
     private var quietLap = 0
 
@@ -106,6 +109,13 @@ class CoachSession(
         engine?.unheard(seq)
     }
 
+    /** The focus move [e] made since the last one logged (FBBD-505), as an event at [tMicros]; null when none. */
+    private fun focusMoved(e: CueEngine, tMicros: Long): CoachEvent? =
+        e.focusMove?.takeIf { it !== logged }?.let { m ->
+            logged = m
+            CoachEvent(tMicros, CoachEvents.FOCUS_MOVED, CoachEvents.focusMovedText(m))
+        }
+
     fun onFix(fix: CoachFix, nowMicros: Long, voiceFree: Boolean = true, say: (String) -> Boolean): CoachOutput {
         val e = engine ?: return CoachOutput(emptyList(), status)
         val u = e.update(fix, voiceFree)
@@ -120,6 +130,7 @@ class CoachSession(
             events += CoachEvent(fix.tMicros, CoachEvents.RESUMED, CoachEvents.resumedText(quietLap, was))
         }
         quiet = reason
+        focusMoved(e, fix.tMicros)?.let(events::add)
         for (k in u.skipped) events += CoachEvent(k.tMicros, CoachEvents.SKIPPED, CoachEvents.skipText(k))
         for (r in u.results) {
             events += CoachEvent(r.tMicros, CoachEvents.RESULT, CoachEvents.resultText(r))

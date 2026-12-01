@@ -91,6 +91,15 @@ object CoachEvents {
      */
     const val SKIPPED = "coach_skipped"
 
+    /**
+     * Focus corners with nothing to say rested and others took their places (FBBD-505): text from
+     * [focusMovedText], so a drive log shows where the driver stopped improving.
+     */
+    const val FOCUS_MOVED = "coach_focus_moved"
+
+    fun focusMovedText(move: FocusMove) =
+        "lap=${move.lap} rested=${move.rested.joinToString(",")} came=${move.came.joinToString(",")}"
+
     fun skipText(skip: CueSkip): String = buildString {
         append("lap=").append(skip.lap)
         append(" corner=").append(skip.corner)

@@ -148,6 +148,18 @@ class PlateauTest {
     }
 
     @Test
+    fun `the drive log says when the focus moved`() {
+        val focus = (0..2).map(::pick)
+        val session = CoachSession(CoachSettings(Verbosity.Focus), track, null, focus = focus)
+        val paces = List(18) { if (it % 2 == 0) lateApex(3) else steady }
+        val events = sim.drive(paces).fixes.flatMap { f -> session.onFix(f, f.tMicros) { true }.events }
+        val moved = events.filter { it.kind == CoachEvents.FOCUS_MOVED }
+        assertTrue(moved.isNotEmpty(), "no focus move logged")
+        val first = moved.first().text
+        assertTrue(first.matches(Regex("lap=\\d+ rested=[1-3](,[1-3])* came=4")), first)
+    }
+
+    @Test
     fun `with an exercise the focus never moves`() {
         val corner1 = pick(0)
         val exercise = ExerciseProposal(

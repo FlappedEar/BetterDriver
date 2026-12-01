@@ -262,10 +262,11 @@ private class CornerBook(
     /**
      * [lap] is done (FBBD-505): resting corners whose rest is over come back, and focus corners with
      * no cue on their last [StaleLaps] laps rest for [RestLaps] laps. Gives the corners that came into
-     * the focus for them, in focus order; empty when none rests now, or with an exercise (FBBD-418).
+     * the focus for them, in focus order, and those that rest now; both empty when none rests now, or
+     * with an exercise (FBBD-418).
      */
-    fun rotate(lap: Int): List<Int> {
-        if (chosen.only) return emptyList()
+    fun rotate(lap: Int): Pair<List<Int>, List<Int>> {
+        if (chosen.only) return emptyList<Int>() to emptyList()
         for (i in 0 until n) {
             if (restsUntil[i] != NeverCued && restsUntil[i] <= lap) restsUntil[i] = NeverCued
         }
@@ -276,7 +277,7 @@ private class CornerBook(
             quiet[c - 1] = 0
             ownQuiet[c - 1] = 0
         }
-        return if (tired.isEmpty()) emptyList() else focus().filter { it !in before }
+        return (if (tired.isEmpty()) emptyList() else focus().filter { it !in before }) to tired
     }
 
     /** A timed lap's passes become targets where they are faster. */
@@ -703,6 +704,10 @@ class CueEngine(
 
     /** The corners that came into the focus for resting ones (FBBD-505), to say on the lap after; null when none. */
     private var refocus: List<Int>? = null
+
+    /** The last time the focus moved (FBBD-505), for the drive log; null until it has. */
+    var focusMove: FocusMove? = null
+        private set
 
     /** Corners said as come into the focus (FBBD-505): each is said once a session. */
     private val refocused = mutableSetOf<Int>()
@@ -1148,8 +1153,11 @@ class CueEngine(
      */
     private fun refocusAfter(lap: Int, say: Boolean): List<Int>? {
         val b = book?.takeIf { timedLaps >= learningLaps } ?: return null
+        val (moved, rested) = b.rotate(lap)
+        fun label(c: Int) = b.map.corners.getOrNull(c - 1)?.label ?: c
+        if (rested.isNotEmpty()) focusMove = FocusMove(lap, rested.map(::label), moved.map(::label))
         // Each corner is said once a session: coming back in later, its cue says it.
-        val came = b.rotate(lap).filter { it !in refocused }
+        val came = moved.filter { it !in refocused }
         return came.takeIf { it.isNotEmpty() && say && settings.verbosity == Verbosity.Focus }
     }
 
