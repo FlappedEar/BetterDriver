@@ -5,6 +5,7 @@ import com.flappedear.betterdriver.analysis.sim.Complex
 import com.flappedear.betterdriver.analysis.sim.ComplexStudy
 import com.flappedear.betterdriver.analysis.sim.CorridorPass
 import com.flappedear.betterdriver.analysis.sim.DrivenSamples
+import com.flappedear.betterdriver.analysis.sim.LineSearchOptions
 import com.flappedear.betterdriver.analysis.sim.StudyOptions
 import com.flappedear.betterdriver.analysis.sim.corridorPasses
 import com.flappedear.betterdriver.analysis.sim.studyComplex
@@ -23,10 +24,24 @@ fun interface CarModelSource {
     fun from(samples: DrivenSamples): CarModel?
 }
 
+/**
+ * The study a lap's sums can afford between two laps on a phone (FBBD-517): changes tried every
+ * 20 m, in three lengths, and the fastest line looked for in eight rounds. On Arek's Silesia Ring
+ * laps the search as the analysis runs it took minutes a lap, longer than the lap.
+ */
+val LiveStudy = StudyOptions(
+    search = LineSearchOptions(
+        spacingMeters = 20.0,
+        halfWidthsMeters = listOf(16.0, 32.0, 64.0),
+        stepsMeters = listOf(2.0, 1.0),
+        maxSweeps = 8,
+    ),
+)
+
 /** How the model coach decides (FBBD-514). */
 @Suppress("LongParameterList") // Each is one setting of the loop.
 class ModelOptions(
-    val study: StudyOptions = StudyOptions(),
+    val study: StudyOptions = LiveStudy,
     /** The passes of a complex a study looks at: the latest this many. */
     val studyPasses: Int = 6,
     /** A pass this much slower than the middle one was not a pass at his pace (traffic, a slow lap). */

@@ -14,8 +14,11 @@ class CoachSettingsFileTest {
             voice = VoiceMode.PreRendered,
             language = CoachLanguage.Polish,
             speech = Speech(voiceName = "com.apple.voice.compact.pl-PL.Zosia", rate = 1.2f, pitch = 0.9f),
+            modelVoice = true,
         )
         assertEquals(s, CoachSettingsFile.decode(CoachSettingsFile.encode(s)))
+        // The model line's voice is off unless the file says so (FBBD-516).
+        assertEquals(false, CoachSettingsFile.decode(CoachSettingsFile.encode(CoachSettings())).modelVoice)
     }
 
     @Test

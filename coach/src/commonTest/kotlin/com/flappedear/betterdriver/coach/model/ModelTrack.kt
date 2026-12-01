@@ -181,6 +181,7 @@ class ModelSession(
     speak: Boolean = false,
     venue: VenuePackage = ModelTrack.venue(),
     private val answers: Boolean = true,
+    private val voiceBusy: Boolean = false,
 ) {
     val events = mutableListOf<String>()
     val cues = mutableListOf<ModelCue>()
@@ -217,7 +218,7 @@ class ModelSession(
         for (fix in ModelTrack.drive(line, clock, pace, drop)) {
             waiting.filter { it.first <= fix.tMicros }.forEach { coach.deliver(it.second) }
             waiting.removeAll { it.first <= fix.tMicros }
-            val out = coach.fix(fix.tMicros, fix.lat, fix.lon, fix.speedMps)
+            val out = coach.fix(fix.tMicros, fix.lat, fix.lon, fix.speedMps, voiceFree = !voiceBusy)
             out.events.forEach { events += "${it.tMicros} ${it.text}" }
             out.cue?.let { cues += it }
         }

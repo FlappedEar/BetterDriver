@@ -2,6 +2,7 @@
 
 package com.flappedear.betterdriver.coach.model
 
+import com.flappedear.betterdriver.coach.CoachLanguage
 import com.flappedear.betterdriver.timing.venue.VenueJson
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -166,6 +167,19 @@ class ModelCoachTest {
         assertTrue(s.texts("cue id=${task.id} said").isNotEmpty())
         assertTrue(s.results().any { "heard=true" in it })
         assertEquals("In the right, stay further right", task.words.english)
+        assertEquals("W prawym, bardziej w prawo", task.words.said(CoachLanguage.Polish))
+        assertEquals(task.words.english, task.words.said(CoachLanguage.English))
+    }
+
+    @Test
+    fun aCueWaitsWhileSomethingElseIsBeingSaid() {
+        val s = ModelSession(speak = true, voiceBusy = true)
+        val task = s.untilTask()
+        s.laps(2, ::following)
+        // Never said over another phrase, and a lap he was not asked on is no attempt.
+        assertTrue(s.cues.isEmpty())
+        assertTrue(s.texts("cue id=${task.id}").isEmpty())
+        assertTrue(s.results().all { "not_asked" in it }, s.results().joinToString("\n"))
     }
 
     @Test

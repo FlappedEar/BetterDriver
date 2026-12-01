@@ -15,6 +15,7 @@ import com.flappedear.betterdriver.recorder.log.logLine
 import com.flappedear.betterdriver.coach.model.ModelCoach
 import com.flappedear.betterdriver.coach.model.ModelJob
 import com.flappedear.betterdriver.coach.model.ModelOptions
+import com.flappedear.betterdriver.coach.model.ModelTask
 import com.flappedear.betterdriver.coach.model.OrthoFetch
 import com.flappedear.betterdriver.coach.model.mapVenue
 import com.flappedear.betterdriver.coach.model.SessionCar
@@ -296,7 +297,7 @@ class CoachRun(
             voice.say(text, Sound(ask))
         }
         for (e in out.events) report(e.tMicros, e.kind, e.text)
-        model?.fix(fix)
+        model?.fix(fix, voiceFree = !voice.speaking)
         // At most one cue per fix; its sound start is logged against its number (FBBD-183).
         asked?.seq = out.events.firstOrNull { it.kind == CoachEvents.CUE }
             ?.let { CoachEvents.parseCue(it.tMicros, it.text)?.seq }
@@ -320,7 +321,11 @@ class CoachRun(
         if (worker == null || venue == null) return null
         logInfo(Tag, "model line observing at ${track.name}: venue ${venue.id}, geometry ${venue.geometryVersion}")
         val car = SessionCar(sessionId, nowUtcMillis()) { Conditions(surface ?: Surface.Dry, source = "weather") }
-        return ModelRun(venue, car, worker, post, ::failed) { t, text -> report(t, CoachEvents.MODEL, text) }
+        val speak = settings.modelVoice && on
+        val say = { task: ModelTask -> voice.say(task.words.said(settings.language), Unheard) }.takeIf { speak }
+        return ModelRun(venue, car, ModelThreads(worker, post, ::failed), say) { t, text ->
+            report(t, CoachEvents.MODEL, text)
+        }
     }
 
     /**
@@ -425,6 +430,20 @@ class CoachRun(
     }
 }
 
+/** Where the model line's sums run, how their answers come back to the coach's thread, and who hears of a failure. */
+private class ModelThreads(
+    val worker: (() -> Unit) -> Unit,
+    val post: (() -> Unit) -> Unit,
+    val failed: (Throwable) -> Unit,
+)
+
+/** The sound of a model cue: its start is not timed against a brake point, so nothing is logged for it. */
+private object Unheard : CueSound {
+    override fun started(start: CueSoundStart) = Unit
+
+    override fun ended(tMicros: Long, end: String) = Unit
+}
+
 /**
  * The model line of one recording (FBBD-514): the loop on the coach's thread, its sums on [worker],
  * each answer handed back through [post]. A sum that throws is handed to [failed] and never
@@ -433,27 +452,29 @@ class CoachRun(
 private class ModelRun(
     venue: VenuePackage,
     private val car: SessionCar,
-    private val worker: (() -> Unit) -> Unit,
-    private val post: (() -> Unit) -> Unit,
-    private val failed: (Throwable) -> Unit,
+    private val threads: ModelThreads,
+    private val say: ((ModelTask) -> Boolean)?,
     private val record: (tMicros: Long, text: String) -> Unit,
 ) {
     private val options = ModelOptions()
-    private val coach: ModelCoach = ModelCoach(venue, options, speak = false) { job -> worker { work(job) } }
+    private val coach: ModelCoach =
+        ModelCoach(venue, options, speak = say != null) { job -> threads.worker { work(job) } }
 
     @Suppress("TooGenericExceptionCaught") // Whatever a sum throws, the coach goes on without its answer.
     private fun work(job: ModelJob) {
         try {
             val answer = runModelJob(job, car, options)
-            post { coach.deliver(answer) }
+            threads.post { coach.deliver(answer) }
         } catch (e: Exception) {
-            post { failed(e) }
+            threads.post { threads.failed(e) }
         }
     }
 
-    fun fix(fix: CoachFix) {
-        val out = coach.fix(fix.tMicros, fix.lat, fix.lon, fix.speedKmh?.let { it / KmhPerMps })
+    fun fix(fix: CoachFix, voiceFree: Boolean) {
+        val out = coach.fix(fix.tMicros, fix.lat, fix.lon, fix.speedKmh?.let { it / KmhPerMps }, voiceFree)
         for (e in out.events) record(e.tMicros, e.text)
+        val cue = out.cue ?: return
+        if (say?.invoke(cue.task) == false) record(cue.tMicros, "cue id=${cue.task.id} not_said: the voice took none")
     }
 
     fun conditions(surface: Surface, tMicros: Long) {

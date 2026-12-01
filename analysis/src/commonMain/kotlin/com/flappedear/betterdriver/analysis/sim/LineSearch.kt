@@ -114,8 +114,17 @@ class LineSearch(
     private val stationMeters = corridor.centre.length / (corridor.size - 1)
     private val carStations = max(1, (options.carMeters / stationMeters / 2).roundToInt())
 
+    /** The corner speeds of the driver's own line: a variant differs from it only round its change. */
+    private val baseCorners: CornerSpeeds?
+
     /** The speed every variant starts with: the driver's, or what the car's limits let his own line start with. */
-    val entryMps: Double = profile(path(base), entryMps).speedsMps.first()
+    val entryMps: Double
+
+    init {
+        val first = speedProfile(path(base), car, SpeedOptions(entryMps = entryMps))
+        baseCorners = first.corners
+        this.entryMps = first.speedsMps.first()
+    }
 
     /** The side force along the driver's own line changes this fast at most; a variant may too. */
     private val jerkLimit = max(options.maxJerkMps3, jerk(profile(path(base), this.entryMps)))
@@ -139,7 +148,8 @@ class LineSearch(
         return SimPath(car(x), car(y), closed = false)
     }
 
-    private fun profile(path: SimPath, entry: Double) = speedProfile(path, car, SpeedOptions(entryMps = entry))
+    private fun profile(path: SimPath, entry: Double) =
+        speedProfile(path, car, SpeedOptions(entryMps = entry, known = baseCorners))
 
     /**
      * The fastest change of side force along [profile], m/s³, taken over [JerkSeconds] at a time: a

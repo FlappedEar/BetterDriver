@@ -59,8 +59,10 @@ fun findComplexes(lap: Corridor, options: ComplexOptions = ComplexOptions()): Li
         val gate = group.last().last + min(stations(options.tailMeters), gapAfter / 2)
         // The tightest place of the next complex's first bend, counted on from this one's last.
         val next = after.first()
-        val tightest = next.maxOf { turning[it % n] }
-        val tight = next.filter { turning[it % n] >= tightest * TightShare }
+        // A group that lies over the start counts its first bends from before it: below zero.
+        fun turningAt(i: Int) = turning[((i % n) + n) % n]
+        val tightest = next.maxOf(::turningAt)
+        val tight = next.filter { turningAt(it) >= tightest * TightShare }
         val apex = tight[tight.size / 2]
         val ahead = (apex - group.last().last + n) % n
         val horizon = max(gate, min(group.last().last + ahead, gate + stations(options.maxHorizonMeters)))

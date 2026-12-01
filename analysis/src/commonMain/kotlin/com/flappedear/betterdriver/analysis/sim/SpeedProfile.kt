@@ -26,13 +26,17 @@ enum class SpeedLimit {
  * (null: as fast as the path allows there); a closed path has none, it runs at its steady state.
  * [exitMps]: the most the car may do at the last station of an open path (null: any speed).
  * [topSpeedMps]: no faster than this anywhere. [gradeRadians]: the road's slope at each station,
- * positive uphill, so gravity is not taken for braking or drive; null on the flat.
+ * positive uphill, so gravity is not taken for braking or drive; null on the flat. [known]: corner
+ * speeds already worked out for this car and top speed on a path of as many stations; a station
+ * whose curvature is the same as there takes its speed from there, so a line changed in one place
+ * is not worked out again everywhere.
  */
 class SpeedOptions(
     val entryMps: Double? = null,
     val exitMps: Double? = null,
     val topSpeedMps: Double = DefaultTopSpeedMps,
     val gradeRadians: DoubleArray? = null,
+    val known: CornerSpeeds? = null,
 ) {
     companion object {
         /** 360 km/h: no limit for a road car, and a finite speed for a straight line. */
@@ -40,12 +44,16 @@ class SpeedOptions(
     }
 }
 
+/** The speed each corner of a path allows ([speedsMps]) with the curvature it was worked out for. */
+class CornerSpeeds(val curvature: DoubleArray, val speedsMps: DoubleArray)
+
 /**
  * The fastest the car can drive a [path]: its speed at each station ([speedsMps]), the time it
  * reaches each ([timesSeconds], from the first) and the whole time ([seconds]: once round a closed
  * path). [limits] says what holds each station's speed down. [entryExcessMps]: how much faster the
  * asked entry speed was than the car could have arrived with and still made the path; 0 when it fits.
  */
+@Suppress("LongParameterList") // Each is one finding of the solver.
 class SpeedProfile(
     val path: SimPath,
     val speedsMps: DoubleArray,
@@ -53,6 +61,8 @@ class SpeedProfile(
     val seconds: Double,
     val limits: List<SpeedLimit>,
     val entryExcessMps: Double,
+    /** What each station's corner alone allows, for [SpeedOptions.known] of a line like this one. */
+    val corners: CornerSpeeds? = null,
 ) {
     /** The entry speed asked for can be driven. */
     val feasible: Boolean get() = entryExcessMps <= EntryToleranceMps && seconds.isFinite()
@@ -91,7 +101,11 @@ class SpeedProfile(
 fun speedProfile(path: SimPath, car: CarLimits, options: SpeedOptions = SpeedOptions()): SpeedProfile {
     val n = path.size
     require(options.gradeRadians == null || options.gradeRadians.size == n) { "one grade per station" }
-    val cornerMps = DoubleArray(n) { cornerSpeed(car, path.curvature[it], options.topSpeedMps) }
+    val known = options.known?.takeIf { it.curvature.size == n }
+    val cornerMps = DoubleArray(n) {
+        val k = path.curvature[it]
+        if (known != null && known.curvature[it] == k) known.speedsMps[it] else cornerSpeed(car, k, options.topSpeedMps)
+    }
     val v = cornerMps.copyOf()
     val limits = MutableList(n) { if (cornerMps[it] < options.topSpeedMps) SpeedLimit.Corner else SpeedLimit.Top }
     val start = if (path.closed) cornerMps.indices.minBy { cornerMps[it] } else 0
@@ -113,7 +127,7 @@ fun speedProfile(path: SimPath, car: CarLimits, options: SpeedOptions = SpeedOpt
     for (i in 1 until n) times[i] = times[i - 1] + stretchSeconds(path.lengths[i - 1], v[i - 1], v[i])
     val home = if (path.closed) stretchSeconds(path.lengths[n - 1], v[n - 1], v[0]) else 0.0
     val seconds = if (settled) times[n - 1] + home else Double.POSITIVE_INFINITY
-    return SpeedProfile(path, v, times, seconds, limits, excess)
+    return SpeedProfile(path, v, times, seconds, limits, excess, CornerSpeeds(path.curvature, cornerMps))
 }
 
 /** The two passes over one profile's speeds. */

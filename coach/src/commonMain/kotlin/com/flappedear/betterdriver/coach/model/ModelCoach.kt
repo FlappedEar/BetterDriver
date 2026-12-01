@@ -91,9 +91,12 @@ class ModelCoach(
         pending?.takeIf { it.job.ticket == answer.ticket }?.answer = answer
     }
 
-    /** A fix of the recording. */
-    fun fix(tMicros: Long, lat: Double, lon: Double, speedMps: Double?, accuracyMeters: Double? = null): ModelOut {
-        val state = matcher.onFix(VenueFix(tMicros, lat, lon, speedMps, accuracyMeters))
+    /**
+     * A fix of the recording. [voiceFree] false: something else is being said now, so a cue due
+     * waits for the next fix while it still fits.
+     */
+    fun fix(tMicros: Long, lat: Double, lon: Double, speedMps: Double?, voiceFree: Boolean = true): ModelOut {
+        val state = matcher.onFix(VenueFix(tMicros, lat, lon, speedMps, null))
         follow(state, tMicros)
         val model = lap
         val meters = model?.let { m -> state.position?.let(m::lapMeters) }
@@ -107,7 +110,7 @@ class ModelCoach(
                     lapEnded(model, state, tMicros)
                 }
                 lastMeters = meters
-                cue = cueAt(model, meters, tMicros)
+                cue = cueAt(model, meters, tMicros, voiceFree)
             }
         }
         takeUp(tMicros)
@@ -239,8 +242,9 @@ class ModelCoach(
     }
 
     /** The task's cue, when the car is [ModelOptions.leadSeconds] before the change starts; once a lap. */
-    private fun cueAt(model: ModelLap, meters: Double, tMicros: Long): ModelCue? {
-        val open = task?.takeIf { !cueGiven && !held }
+    private fun cueAt(model: ModelLap, meters: Double, tMicros: Long, voiceFree: Boolean): ModelCue? {
+        // Nothing is said over a phrase still playing: the cue waits while it still fits.
+        val open = task?.takeIf { !cueGiven && !held && (voiceFree || !speak) }
         val start = (open?.lapMeters ?: 0.0) - (open?.halfMeters ?: 0.0)
         val ahead = ((start - meters) % model.lengthMeters + model.lengthMeters) % model.lengthMeters
         val lead = max(MinLeadMeters, (v.lastOrNull() ?: 0.0) * options.leadSeconds)

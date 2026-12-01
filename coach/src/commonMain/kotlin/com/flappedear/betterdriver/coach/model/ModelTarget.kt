@@ -1,5 +1,6 @@
 package com.flappedear.betterdriver.coach.model
 
+import com.flappedear.betterdriver.coach.CoachLanguage
 import kotlinx.serialization.Serializable
 
 /**
@@ -20,7 +21,23 @@ data class ModelWords(
     /** The move is towards the middle of the road from where he drives now. */
     val towardsMiddle: Boolean,
 ) {
-    /** Plain English for logs and tests; what is spoken is the phrase book's (FBBD-516). */
+    /** What is said for it in [language] (FBBD-516). */
+    fun said(language: CoachLanguage): String = if (language == CoachLanguage.Polish) polish else english
+
+    /** The same in Polish, as short. */
+    val polish: String
+        get() {
+            val bend = if (bendLeft) "lewym" else "prawym"
+            val where = when (place) {
+                ModelPlace.Before -> "Przed $bend"
+                ModelPlace.In -> "W $bend"
+                ModelPlace.After -> "Za $bend"
+            }
+            val side = if (moveLeft) "w lewo" else "w prawo"
+            return if (towardsMiddle) "$where, bliżej środka" else "$where, bardziej $side"
+        }
+
+    /** Plain English: in the logs whatever the language, and said when the coach speaks English. */
     val english: String
         get() {
             val bend = if (bendLeft) "left" else "right"
