@@ -84,6 +84,11 @@ private const val LapCueExpiryMicros = 20_000_000L
 /** A praise not said this long after its corner is dropped (FBBD-243). */
 private const val PraiseExpiryMicros = 15_000_000L
 
+/** A lap's time is said with the corner it lost most in only when that corner lost this much (FBBD-504). */
+private const val LostInMicros = 100_000L
+
+private const val MicrosPerMilli = 1_000L
+
 /** [CornerBook.cuedOnLap] of a corner not cued yet: far enough below any lap that it is always rested. */
 private const val NeverCued = Int.MIN_VALUE / 2
 
@@ -287,13 +292,25 @@ private class CornerBook(
 /**
  * Praise waiting for the straight after its corner (FBBD-243): at most one is pending, a newer one
  * replaces it, and at most one is said per lap. A praise not said within [PraiseExpiryMicros] is dropped.
+ * "Best yet" is said at most once per corner in a stint (FBBD-504): until the car ends a lap in the pits.
  */
 private class PraiseQueue {
     private var waiting: Cue? = null
     private var praisedLap = NeverCued
 
+    /** The corners said "best yet" in this stint, by number. */
+    private val bestYet = mutableSetOf<Int>()
+
     /** Whether a praise was said for a pass on [lap]. */
     fun praised(lap: Int) = lap == praisedLap
+
+    /** Whether corner [corner] was said "best yet" in this stint. */
+    fun bestYetSaid(corner: Int) = corner in bestYet
+
+    /** A new stint: every corner may be said "best yet" again. */
+    fun newStint() {
+        bestYet.clear()
+    }
 
     /** [cue] has no seq yet; its time is when it was found. */
     fun offer(cue: Cue) {
@@ -317,32 +334,38 @@ private class PraiseQueue {
         if (!fits || !free) return null
         waiting = null
         praisedLap = cue.lap
+        if (cue.praise == Praise.BestYet) cue.corner?.let(bestYet::add)
         return cue
     }
 
-    /** [cue] was never played: its lap may still be praised. */
+    /** [cue] was never played: its lap may still be praised, and its corner said "best yet". */
     fun unsaid(cue: Cue) {
         if (praisedLap == cue.lap) praisedLap = NeverCued
+        if (cue.praise == Praise.BestYet) cue.corner?.let(bestYet::remove)
     }
 }
 
 /**
  * The praise [pass] earns (FBBD-243), or null: “that worked” when the cue [result] is for moved the way
  * it asked and gained time, else “best yet” when it beat the corner's fastest pass so far by
- * [MinLossMicros]. Targets change only at the end of a timed lap, so the fastest pass here is still the
+ * [MinLossMicros] and the corner was not said "best yet" in this stint yet ([bestYetSaid], FBBD-504).
+ * Targets change only at the end of a timed lap, so the fastest pass here is still the
  * one from before this lap. A pass too weak to coach from, or driven cooling down, is never praised.
  */
+@Suppress("LongParameterList") // The pass, what it is measured against, and how it is said.
 private fun praiseFor(
     b: CornerBook,
     pass: CornerPass,
     result: CueResult?,
     now: Long,
     phrases: PhraseBook,
+    bestYetSaid: (Int) -> Boolean,
 ): Cue? {
     val corner = b.map.corners.getOrNull(pass.corner - 1)
     val fastest = b.targets.getOrNull(pass.corner - 1)
     val worked = result != null && result.improved && result.gainMicros > 0
-    val best = fastest != null && fastest !== pass && fastest.timeMicros - pass.timeMicros >= MinLossMicros
+    val best = fastest != null && fastest !== pass && fastest.timeMicros - pass.timeMicros >= MinLossMicros &&
+        !bestYetSaid(pass.corner)
     val kind = when {
         worked -> Praise.Worked
         best -> Praise.BestYet
@@ -496,10 +519,6 @@ private class SpeechTiming(
             topSinceSaid = null
         }
     }
-
-    private companion object {
-        const val MicrosPerMilli = 1_000L
-    }
 }
 
 /**
@@ -527,11 +546,15 @@ private class SpeechTiming(
  *   and the cue's result is judged against that usual pass. It is timed to end,
  *   after [CoachSettings.audioDelayMillis], before the braking zone; if the straight is too short it
  *   is skipped. A corner cued on one lap gets the next lap to try it before it is cued again.
- * - **Lap times** are spoken on the straight after the line, only when that straight has no corner cue.
+ * - **Lap times** are spoken on the straight after the line, only when that straight has no corner cue:
+ *   a new best as its time, any other lap as its gap to the best and, after the learning laps, the
+ *   corner it lost most in against that corner's fastest pass ("plus 3 tenths, losing in Turn 8",
+ *   FBBD-504).
  * - **Praise** (FBBD-243, UI-92 B, UI-93 C, UI-94 A, UI-95 A): with corner cues on and the learning laps
  *   done, a corner done better is praised on the straight after it, at most once per lap: “Turn 3, that
  *   worked” when the cue there moved the way it asked and gained time, else “Turn 3, best yet” when the
- *   pass beat the fastest one until then by [MinLossMicros]. A pass too weak to coach from is never
+ *   pass beat the fastest one until then by [MinLossMicros], at most once per corner in a stint, until
+ *   a lap ends in the pits (FBBD-504). A pass too weak to coach from is never
  *   praised. It is said only when it and that straight's corner cue both fit; when not, the cue wins.
  * - **In-lap** ([InLap], FBBD-202): no advice once the driver lifts off from race pace on a straight
  *   to cool down, to the end of that lap, only the time of the lap before; passes driven cooling down
@@ -632,12 +655,22 @@ class CueEngine(
     private val openCues = mutableMapOf<Int, Cue>()
 
     /** A lap time to say; [alone]: nothing else was said on its lap, so it goes before a corner cue. */
-    private class PendingLap(val text: String, val lap: Int, val expiresMicros: Long, val alone: Boolean = false)
+    private class PendingLap(
+        val text: String,
+        val lap: Int,
+        val expiresMicros: Long,
+        val alone: Boolean = false,
+        /** The gap alone, without the corner it lost most in, for a straight too short for [text] (FBBD-504). */
+        val short: String? = null,
+    )
 
     /** Cues said about the lap being driven. */
     private var saidOnLap = 0
 
     private var pendingLap: PendingLap? = null
+
+    /** The lap time said last: put back when it was not heard ([unsaid]), so it is not lost (FBBD-504). */
+    private var saidLap: PendingLap? = null
 
     private val praises = PraiseQueue()
 
@@ -748,6 +781,8 @@ class CueEngine(
         // A lap with a GNSS gap (audit A11) is timed and said, but sets no corners and no targets.
         val clean = lap.countsForBest
         val traced = laps.finished.lastOrNull { it.lap.number == lap.number }
+        // Measured before the lap's passes become targets.
+        val lostIn = if (timed) lostMostIn() else null
         if (clean) book = bookAfter(traced)
         lapPasses.clear()
         // A praise still waiting when a cooling-down lap ends goes with the rest of that lap's speech.
@@ -757,7 +792,8 @@ class CueEngine(
         // The out-lap is the first lap that ends on track: a session started in the pits crosses the line there first.
         if (!inPits) planPending = false
         if (inPits || cooled) praises.clear()
-        if (timed) onTimedLap(lap, now, say = !inPits)
+        if (inPits) praises.newStint()
+        if (timed) onTimedLap(lap, now, say = !inPits, lostIn = lostIn)
         cursor = book?.map?.cursor()
         meters = book?.map?.meters(laps.timer.lapNumber).orEmpty()
         meters.forEach { it.start(lap.endMicros, laps.speedKmh) }
@@ -806,19 +842,48 @@ class CueEngine(
         return relearned(traced) ?: b.also { it.onTimedLap(lapPasses) }
     }
 
-    /** A timed lap is done; its time is said if [say] (not after an in-lap). */
-    private fun onTimedLap(lap: Lap, now: Long, say: Boolean) {
+    /**
+     * The corner the lap just driven lost most time in (FBBD-504), by the number said for it: its pass
+     * slowest against the corner's fastest one until then, by at least [LostInMicros]; null while
+     * learning, with corner cues off, or when no corner lost that much. A pass too weak to coach from
+     * is left out; one driven cooling down is not among the lap's passes.
+     */
+    private fun lostMostIn(): Int? {
+        val b = book
+        if (b == null || settings.verbosity < Verbosity.Focus || timedLaps < learningLaps) return null
+        val worst = lapPasses.filterNot { it.unusable() }.mapNotNull { pass ->
+            val fastest = b.targets.getOrNull(pass.corner - 1)?.takeIf { it !== pass }
+            fastest?.let { pass to pass.timeMicros - it.timeMicros }
+        }.maxByOrNull { it.second }?.takeIf { it.second >= LostInMicros }
+        return worst?.let { b.map.corners.getOrNull(it.first.corner - 1)?.label }
+    }
+
+    /**
+     * A timed lap is done; its time is said if [say] (not after an in-lap). A new best is said as its
+     * time; any other lap as its gap to the best and the corner it lost most in, [lostIn] (FBBD-504).
+     */
+    private fun onTimedLap(lap: Lap, now: Long, say: Boolean, lostIn: Int?) {
         timedLaps++
         val best = bestLapMicros
         val isBest = !lap.gnssGap && (best == null || lap.timeMicros < best)
         if (isBest) bestLapMicros = lap.timeMicros
+        val behind = best?.let { lap.timeMicros - it }?.takeIf { !isBest && it >= 0 }
         if (say && settings.verbosity >= Verbosity.LapTimes) {
             pendingLap =
                 PendingLap(
-                    phrases.lapTime(lap.timeMillis, isBest),
+                    if (behind == null) {
+                        phrases.lapTime(lap.timeMillis, isBest)
+                    } else {
+                        phrases.lapDelta(lap.timeMillis, behind / MicrosPerMilli, lostIn)
+                    },
                     lap.number,
                     now + LapCueExpiryMicros,
                     alone = saidOnLap == 0,
+                    short = if (behind == null || lostIn == null) {
+                        null
+                    } else {
+                        phrases.lapDelta(lap.timeMillis, behind / MicrosPerMilli, null)
+                    },
                 )
         }
     }
@@ -843,7 +908,7 @@ class CueEngine(
         val mayPraise = !cruising && settings.verbosity >= Verbosity.Focus && timedLaps >= learningLaps
         val b = book
         if (mayPraise && b != null && !praises.praised(pass.lap)) {
-            praiseFor(b, pass, result, now, phrases)?.let(praises::offer)
+            praiseFor(b, pass, result, now, phrases, praises::bestYetSaid)?.let(praises::offer)
         }
         return result
     }
@@ -854,10 +919,16 @@ class CueEngine(
      */
     fun unsaid(cue: Cue) {
         speech.unsaid(cue)
-        if (cue.kind == CueKind.Praise) {
-            praises.unsaid(cue)
-            return
+        when (cue.kind) {
+            CueKind.Praise -> praises.unsaid(cue)
+            // A lap time asked for too late (a stalled phone) waits for the next chance, until it expires.
+            CueKind.LapTime -> saidLap?.takeIf { it.lap == cue.lap && pendingLap == null }?.let { pendingLap = it }
+            else -> unsaidCorner(cue)
         }
+    }
+
+    /** Corner cue [cue] was not heard: nothing is measured against it, and its corner may be cued again. */
+    private fun unsaidCorner(cue: Cue) {
         val corner = cue.corner ?: return
         if (openCues[corner]?.seq == cue.seq) openCues.remove(corner)
         plan?.takeIf { it.corner == corner && it.lap == cue.lap }?.let { plan = Plan(corner, it.lap, null) }
@@ -1032,11 +1103,16 @@ class CueEngine(
     private fun speakLapTime(now: Long, timeToZone: Long?, anywhere: Boolean = false): Cue? {
         val pending = pendingLap?.takeIf { now <= it.expiresMicros }
         if (pending == null) pendingLap = null
-        val need = pending?.let { speech.needMicros(it.text) + MarginMicros }
-        val fits = anywhere || (timeToZone != null && need != null && timeToZone >= need)
-        if (pending == null || !fits || !speech.free(now)) return null
+        // The whole of it, else the gap alone when only that is heard before the braking zone (FBBD-504).
+        val text = pending?.let { p ->
+            listOfNotNull(p.text, p.short).firstOrNull { t ->
+                anywhere || (timeToZone != null && timeToZone >= speech.needMicros(t) + MarginMicros)
+            }
+        }
+        if (pending == null || text == null || !speech.free(now)) return null
         pendingLap = null
-        return speech.said(Cue(++seq, now, pending.lap, CueKind.LapTime, pending.text))
+        saidLap = pending
+        return speech.said(Cue(++seq, now, pending.lap, CueKind.LapTime, text))
     }
 
     /** The corner cue for [corner] on this straight, or null if there is nothing to say. */

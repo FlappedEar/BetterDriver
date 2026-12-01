@@ -44,6 +44,13 @@ interface PhraseBook {
 
     fun lapTime(millis: Long, best: Boolean): String
 
+    /**
+     * A lap slower than the best (FBBD-504): how much slower, [deltaMillis], and the corner it lost most
+     * time in, [lostIn] (its number), when known: "plus 3 tenths, losing in Turn 8". The lap's own time
+     * ([lapMillis], as [lapTime]) when the gap is too big to say this way.
+     */
+    fun lapDelta(lapMillis: Long, deltaMillis: Long, lostIn: Int?): String
+
     /** The clips the number [word] is said from ([CueClips]): itself, or for 100 to 999 its parts. */
     fun numberKeys(word: String): List<String>
 
@@ -101,6 +108,35 @@ internal fun lapTimeParts(millis: Long): Triple<Long, String, Long> {
     return Triple(tenths / TenthsPerMinute, seconds, tenths % TenthsPerSecond)
 }
 
+/**
+ * How a lap [deltaMillis] slower than the best is said (FBBD-504): [LapGap.Level] under a twentieth,
+ * [LapGap.Tenths] under a second, else [LapGap.Seconds] rounded; null from [MaxGapSeconds] on.
+ */
+internal fun lapGap(deltaMillis: Long): LapGap? {
+    val tenths = (deltaMillis + HalfTenth) / MillisPerTenth
+    val seconds = (deltaMillis + HalfSecond) / MillisPerSecond
+    return when {
+        tenths <= 0 -> LapGap.Level
+        tenths < TenthsPerSecond -> LapGap.Tenths(tenths.toInt())
+        seconds <= MaxGapSeconds -> LapGap.Seconds(seconds.toInt())
+        else -> null
+    }
+}
+
+/** A lap's gap to the best, as said (FBBD-504). */
+internal sealed interface LapGap {
+    data object Level : LapGap
+
+    data class Tenths(val n: Int) : LapGap
+
+    data class Seconds(val n: Int) : LapGap
+}
+
+private const val HalfSecond = 500L
+private const val MillisPerSecond = 1_000L
+
+/** A bigger gap (a lap in traffic, a spin) is said as the lap's time: numbers have clips up to 99. */
+private const val MaxGapSeconds = 99L
 private const val HalfTenth = 50L
 private const val MillisPerTenth = 100L
 private const val TenthsPerSecond = 10L
@@ -266,6 +302,17 @@ object Phrases : PhraseBook {
         val (minutes, seconds, tenth) = lapTimeParts(millis)
         val time = if (minutes > 0) "$minutes $seconds point $tenth" else "${seconds.toInt()} point $tenth"
         return if (best) "Best lap, $time" else time
+    }
+
+    /** "plus 3 tenths, losing in Turn 8", "plus 1 second", "level with best" (FBBD-504). */
+    override fun lapDelta(lapMillis: Long, deltaMillis: Long, lostIn: Int?): String {
+        val gap = when (val g = lapGap(deltaMillis)) {
+            null -> return lapTime(lapMillis, best = false)
+            LapGap.Level -> "level with best"
+            is LapGap.Tenths -> "plus ${g.n} " + if (g.n == 1) "tenth" else "tenths"
+            is LapGap.Seconds -> "plus ${g.n} " + if (g.n == 1) "second" else "seconds"
+        }
+        return if (lostIn == null) gap else "$gap, losing in ${turn(lostIn)}"
     }
 
     /** 150 as "1" "50" ("one fifty"), 105 as "1" "oh" "5", 200 as "2" "hundred" ([CueClips]). */

@@ -10,7 +10,7 @@ Set it up in **Settings › Spoken coach**.
 | Setting | What you hear |
 | --- | --- |
 | **Off** | Nothing. |
-| **Lap times only** | Each timed lap's time. |
+| **Lap times only** | Each timed lap: a new best as its time, any other as the gap to the best ("plus 3 tenths"). |
 | **Lap times and the 3 corners losing most** | Lap times, and cues for three corners: those you picked first, then those losing most time. This is the setting for the plan. |
 | **Lap times and every corner** | Lap times and cues for any corner. |
 
@@ -32,7 +32,8 @@ the change, with up to two things per cue.
 | Line | "Turn 1, tighter at the apex" |
 | Throttle | "Turn 1, throttle 5 after the apex" (needs OBD-II throttle) |
 | Steering (FR-S with CAN) | "front slid, slower in", "ran wide, turn in more", "one smooth turn", "rear stepped out, gentler throttle" |
-| Praise | "Turn 3, that worked" when you made the change and the corner got faster; "Turn 3, best yet" when it beat its fastest pass by 0.05 s or more. At most one per lap. |
+| Praise | "Turn 3, that worked" when you made the change and the corner got faster; "Turn 3, best yet" when it beat its fastest pass by 0.05 s or more. At most one per lap; "best yet" at most once per corner until you stop in the pits. |
+| Lap time | A new best lap: "Best lap, 1 32 point 4". Any other lap: how far off the best and, after the learning laps, the corner that lost most: "plus 3 tenths, losing in Turn 8" (Polish: "plus 3 dziesiąte, tracisz w Ósemce"). |
 | Today's plan | On the out-lap, once: "Today, turns 9, 1 and 4". |
 
 When the straight is too short for the whole cue, you hear the target alone ("Turn 3, brake at
