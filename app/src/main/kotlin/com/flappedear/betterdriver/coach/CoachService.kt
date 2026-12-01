@@ -15,6 +15,7 @@ import com.flappedear.betterdriver.recording.sessionsDir
 import com.flappedear.betterdriver.recording.tracksDir
 import com.flappedear.betterdriver.timing.track.Track
 import com.flappedear.betterdriver.timing.track.TrackStore
+import java.util.concurrent.Executors
 
 private const val NanosPerMicro = 1_000L
 
@@ -32,6 +33,11 @@ private const val NanosPerMicro = 1_000L
  */
 class CoachService : Service() {
     private val thread = HandlerThread("coach").apply { start() }
+
+    /** One thread below the coach's own priority for the model line's sums (FBBD-514). */
+    private val modelWorker = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "coach-model").apply { priority = Thread.MIN_PRIORITY }
+    }
     private val handler = Handler(thread.looper) { msg -> onMessage(msg) }
     private val messenger = Messenger(handler)
     private var voice: Voice? = null
@@ -70,6 +76,7 @@ class CoachService : Service() {
         routes?.shutdown()
         routes = null
         thread.quitSafely()
+        modelWorker.shutdownNow()
         voice?.shutdown()
         voice = null
         // The process may stay cached after the recording; its later lines, load ones too (FBBD-281),
@@ -126,6 +133,8 @@ class CoachService : Service() {
             // A sound of an earlier recording, heard late, is not this one's.
             Speaker(a), a::now, System::currentTimeMillis, { r -> handler.post { if (active === a) r() } },
             { t, kind, text -> report(a, t, kind, text) },
+            // The model line's sums after each lap (FBBD-514), off the thread the cues are timed on.
+            background = { r -> modelWorker.execute(r) },
         ) { status -> sendStatus(a, status) }
         live?.let { a.run.delays.measured("live", it.output, it.millis) }
         clip?.let { a.run.delays.measured("clip", it.output, it.millis) }

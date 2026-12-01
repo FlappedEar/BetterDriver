@@ -38,6 +38,8 @@ private val CoachEventKinds =
         CoachEvents.RESUMED,
         // A corner cue held back for weak evidence (FBBD-414): why a focus corner stayed quiet.
         CoachEvents.SKIPPED,
+        // What the model line decided and why, lap by lap (FBBD-514): it observes, so this is all it leaves.
+        CoachEvents.MODEL,
     )
 private const val MaxCoachEventChars = 1_000
 

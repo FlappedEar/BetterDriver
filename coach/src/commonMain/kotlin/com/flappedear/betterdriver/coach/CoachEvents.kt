@@ -24,6 +24,13 @@ object CoachEvents {
     /** The pass right after a corner cue. */
     const val RESULT = "coach_result"
 
+    /**
+     * The model line's record (FBBD-514): the layout it recognised, each study, each decision with
+     * its reason, each task (origin=model, with the map, conditions and car versions it stands on)
+     * and each result, the predicted and the measured gain apart. Sessions from before it have none.
+     */
+    const val MODEL = "coach_model"
+
     /** The coach could not speak: no voice, or a cue came too late to say. Text is the reason. */
     const val PROBLEM = "coach_problem"
 

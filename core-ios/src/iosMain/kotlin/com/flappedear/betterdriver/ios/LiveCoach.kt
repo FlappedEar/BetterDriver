@@ -97,6 +97,9 @@ class LiveCoach internal constructor(
 ) {
     private val queue = dispatch_queue_create("coach", null)
 
+    /** A serial queue of its own for the model line's sums (FBBD-514). */
+    private val modelQueue = dispatch_queue_create("coach-model", null)
+
     /** Whether the recording's place has been handed over; the caller's lock is held. */
     private var placed = false
 
@@ -112,6 +115,8 @@ class LiveCoach internal constructor(
         IosCoachLibrary(sessionsDir, referencesDir), Voice(speaker), now,
         { (NSDate().timeIntervalSince1970 * MillisPerSecond).toLong() }, { queued(it) },
         { t, kind, text -> log(t, kind, text.take(MaxEventChars)) },
+        // The model line's sums after each lap (FBBD-514), off the queue the cues are timed on.
+        background = { work -> dispatch_async(modelQueue) { work() } },
     ) { status = it }
 
     /** The coach line, for the track screen. */
