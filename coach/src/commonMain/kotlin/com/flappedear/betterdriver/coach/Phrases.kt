@@ -12,10 +12,19 @@ import kotlin.math.roundToInt
 interface PhraseBook {
     /** A corner cue: the corner, then [advice], then [also] when there is a second thing to change (UI-170 B). */
     fun corner(corner: Corner, advice: Advice, also: Advice? = null): String =
-        turn(corner.label) + ", " + listOfNotNull(advice, also).joinToString(", ") { words(it) }
+        turn(corner) + ", " + listOfNotNull(advice, also).joinToString(", ") { words(it) }
 
     /** How a corner is said: "Turn 3". */
     fun turn(n: Int): String
+
+    /**
+     * How [corner] is said (FBBD-503): the name the driver gave it ("Remus"), else its track corner
+     * number ("Turn 3"). A name has no pre-rendered clip, so a cue with one is said by live text-to-speech.
+     */
+    fun turn(corner: Corner): String = turn(corner.label, corner.name)
+
+    /** Corner [n], or [name] when the driver gave it one (FBBD-503). */
+    fun turn(n: Int, name: String?): String = name?.takeIf { it.isNotBlank() } ?: turn(n)
 
     /** The words of [a] in a corner cue: "brake at 100, 10 later", "tighter at the apex". */
     fun words(a: Advice): String
@@ -28,14 +37,26 @@ interface PhraseBook {
      */
     fun result(moved: List<Moved>, done: Boolean, gainSeconds: Double?): String
 
-    /** The out-lap cue (UI-174 A): "Today, turns 9, 1 and 4". */
-    fun plan(turns: List<Int>): String
+    /**
+     * The out-lap cue (UI-174 A): "Today, turns 9, 1 and 4". [names] are the driver's names of those
+     * corners, in the same order, null for one without (FBBD-503).
+     */
+    fun plan(turns: List<Int>, names: List<String?>): String
+
+    /** [plan] of corners none of which the driver named. */
+    fun plan(turns: List<Int>): String = plan(turns, emptyList())
 
     /** Its coach line: "Today: T9 · T1 · T4 · ≈ 1.0 s to find"; [seconds] null when not known. */
     fun planLine(turns: List<Int>, seconds: Double?): String
 
-    /** The corners that came into the focus (FBBD-505): "Now, Turn 8"; "Now, turns 8 and 3". */
-    fun refocus(turns: List<Int>): String
+    /**
+     * The corners that came into the focus (FBBD-505): "Now, Turn 8"; "Now, turns 8 and 3". [names] as
+     * for [plan] (FBBD-503).
+     */
+    fun refocus(turns: List<Int>, names: List<String?>): String
+
+    /** [refocus] of corners none of which the driver named. */
+    fun refocus(turns: List<Int>): String = refocus(turns, emptyList())
 
     /** Its coach line: "Now: T8 · T3". */
     fun refocusLine(turns: List<Int>): String
@@ -187,7 +208,8 @@ object Phrases : PhraseBook {
             else -> shortTarget(a)
         }
         val turn = cue.heardTurn
-        return if (target == null || turn == null) null else "Turn $turn, $target".takeIf { it != cue.text }
+        if (target == null || turn == null) return null
+        return "${turn(turn, cue.turnName)}, $target".takeIf { it != cue.text }
     }
 
     /** [a]'s target alone: "brake at 100", "60 at the apex"; null without one, or when [a] is no longer. */
@@ -251,16 +273,19 @@ object Phrases : PhraseBook {
             "Throttle ${kotlin.math.abs(by).roundToInt()} m " + if (by >= 0) "earlier" else "later"
     }
 
-    override fun plan(turns: List<Int>): String = when (turns.size) {
+    override fun plan(turns: List<Int>, names: List<String?>): String = when {
         // "Turn" as in a corner cue: one clip for both ([CueClips]).
-        1 -> "Today, ${turn(turns[0])}"
-        else -> "Today, turns " + turns.dropLast(1).joinToString(", ") + " and " + turns.last()
+        turns.size == 1 -> "Today, ${turn(turns[0], names.firstOrNull())}"
+        names.all { it.isNullOrBlank() } ->
+            "Today, turns " + turns.dropLast(1).joinToString(", ") + " and " + turns.last()
+        // A named corner by its name, the others as "turn 4" (FBBD-503).
+        else -> turns.mapIndexed { i, n -> names.getOrNull(i)?.takeIf { it.isNotBlank() } ?: "turn $n" }
+            .let { "Today, " + it.dropLast(1).joinToString(", ") + " and " + it.last() }
     }
 
-    override fun refocus(turns: List<Int>): String = when (turns.size) {
-        1 -> "Now, ${turn(turns[0])}"
-        else -> "Now, turns " + turns.dropLast(1).joinToString(", ") + " and " + turns.last()
-    }
+    /** Said as the out-lap plan is, "Now" for "Today". */
+    override fun refocus(turns: List<Int>, names: List<String?>): String =
+        "Now" + plan(turns, names).removePrefix("Today")
 
     override fun refocusLine(turns: List<Int>): String = "Now: " + turns.joinToString(" \u00b7 ") { "T$it" }
 
@@ -269,7 +294,7 @@ object Phrases : PhraseBook {
             .joinToString(" \u00b7 ")
 
     /** "Turn 3, that worked" or "Turn 3, best yet" (FBBD-243, UI-93 C). */
-    override fun praise(corner: Corner, praise: Praise): String = "Turn ${corner.label}, " + when (praise) {
+    override fun praise(corner: Corner, praise: Praise): String = turn(corner) + ", " + when (praise) {
         Praise.Worked -> "that worked"
         Praise.BestYet -> "best yet"
     }

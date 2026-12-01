@@ -64,6 +64,12 @@ data class Corner(
      * where the lift starts and the coach says nothing about braking.
      */
     val braked: Boolean = true,
+    /**
+     * The name the driver gave its track corner ([com.flappedear.betterdriver.timing.track.RevisionSegment.label],
+     * FBBD-503), said instead of the number; null when the corner has none (most corners, every corner
+     * of a track like Silesia Ring) or for the later braking corners of a named chain.
+     */
+    val name: String? = null,
 ) {
     /** The number said and shown for it: the track's corner number, else the coach's own. */
     val label: Int get() = turnNumber ?: number
@@ -357,6 +363,8 @@ data class Cue(
      * said; the log's sound start and end measure the real length against it.
      */
     val sayMicros: Long? = null,
+    /** For a corner cue, the driver's name for it, said instead of [turn] ([Corner.name], FBBD-503); not logged. */
+    val turnName: String? = null,
     /**
      * For a corner cue, where its [target] came from when not the corner's own (FBBD-505): its
      * theoretical best or a faster driver's lap; null for the own target.
