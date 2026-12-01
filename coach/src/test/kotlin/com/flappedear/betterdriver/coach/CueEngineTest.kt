@@ -10,6 +10,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+private fun cornerNo(n: Int) = Corner(n, 0.0, 0.0, 0.0, 0.0, Turn.Straight)
+
 class CueEngineTest {
     private val sim = SimCircuit()
     private val track = sim.track()
@@ -285,14 +287,14 @@ class CueEngineTest {
     fun `lap gaps are said in tenths, then seconds`() {
         assertEquals("level with best", Phrases.lapDelta(92_400, 40, null))
         assertEquals("plus 1 tenth", Phrases.lapDelta(92_400, 60, null))
-        assertEquals("plus 3 tenths, losing in Turn 8", Phrases.lapDelta(92_400, 300, 8))
+        assertEquals("plus 3 tenths, losing in Turn 8", Phrases.lapDelta(92_400, 300, cornerNo(8)))
         assertEquals("plus 1 second", Phrases.lapDelta(92_400, 960, null))
-        assertEquals("plus 2 seconds, losing in Turn 12", Phrases.lapDelta(92_400, 2_400, 12))
+        assertEquals("plus 2 seconds, losing in Turn 12", Phrases.lapDelta(92_400, 2_400, cornerNo(12)))
         // A gap too big to say this way (a spin, traffic): the lap's time.
-        assertEquals("2 32 point 4", Phrases.lapDelta(152_400, 100_000, 3))
+        assertEquals("2 32 point 4", Phrases.lapDelta(152_400, 100_000, cornerNo(3)))
         for (gap in 0L..30_000L step 50) {
             for (turn in listOf(null, 1, 8, 15, 30)) {
-                val text = Phrases.lapDelta(92_400, gap, turn)
+                val text = Phrases.lapDelta(92_400, gap, turn?.let(::cornerNo))
                 assertTrue(CueClips.covers(text), text)
             }
         }

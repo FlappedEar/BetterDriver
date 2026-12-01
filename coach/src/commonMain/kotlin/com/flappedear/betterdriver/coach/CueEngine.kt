@@ -843,26 +843,26 @@ class CueEngine(
     }
 
     /**
-     * The corner the lap just driven lost most time in (FBBD-504), by the number said for it: its pass
+     * The corner the lap just driven lost most time in (FBBD-504): its pass
      * slowest against the corner's fastest one until then, by at least [LostInMicros]; null while
      * learning, with corner cues off, or when no corner lost that much. A pass too weak to coach from
      * is left out; one driven cooling down is not among the lap's passes.
      */
-    private fun lostMostIn(): Int? {
+    private fun lostMostIn(): Corner? {
         val b = book
         if (b == null || settings.verbosity < Verbosity.Focus || timedLaps < learningLaps) return null
         val worst = lapPasses.filterNot { it.unusable() }.mapNotNull { pass ->
             val fastest = b.targets.getOrNull(pass.corner - 1)?.takeIf { it !== pass }
             fastest?.let { pass to pass.timeMicros - it.timeMicros }
         }.maxByOrNull { it.second }?.takeIf { it.second >= LostInMicros }
-        return worst?.let { b.map.corners.getOrNull(it.first.corner - 1)?.label }
+        return worst?.let { b.map.corners.getOrNull(it.first.corner - 1) }
     }
 
     /**
      * A timed lap is done; its time is said if [say] (not after an in-lap). A new best is said as its
      * time; any other lap as its gap to the best and the corner it lost most in, [lostIn] (FBBD-504).
      */
-    private fun onTimedLap(lap: Lap, now: Long, say: Boolean, lostIn: Int?) {
+    private fun onTimedLap(lap: Lap, now: Long, say: Boolean, lostIn: Corner?) {
         timedLaps++
         val best = bestLapMicros
         val isBest = !lap.gnssGap && (best == null || lap.timeMicros < best)

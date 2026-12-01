@@ -131,7 +131,7 @@ object CueClips {
             // A language that names corners by word ("Trójka") has a clip per name, and per form of it.
             listOf(
                 book.praise(Corner(it, 0.0, 0.0, 0.0, 0.0, Turn.Straight), Praise.Worked),
-                book.lapDelta(SampleLapMillis, SampleGapsMillis.first(), it),
+                book.lapDelta(SampleLapMillis, SampleGapsMillis.first(), Corner(it, 0.0, 0.0, 0.0, 0.0, Turn.Straight)),
             )
         }
         val words = samples.flatMap { parts(it, book) }.map { it.key }.filterNot { it.all(Char::isDigit) }

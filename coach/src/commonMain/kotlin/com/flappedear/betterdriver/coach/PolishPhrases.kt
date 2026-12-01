@@ -138,14 +138,14 @@ object PolishPhrases : PhraseBook {
     }
 
     /** "plus 3 dziesiąte, tracisz w Ósemce", "plus 1 sekunda", "równo z najlepszym" (FBBD-504). */
-    override fun lapDelta(lapMillis: Long, deltaMillis: Long, lostIn: Int?): String {
+    override fun lapDelta(lapMillis: Long, deltaMillis: Long, lostIn: Corner?): String {
         val gap = when (val g = lapGap(deltaMillis)) {
             null -> return lapTime(lapMillis, best = false)
             LapGap.Level -> "równo z najlepszym"
             is LapGap.Tenths -> "plus ${g.n} " + plural(g.n, "dziesiąta", "dziesiąte", "dziesiątych")
             is LapGap.Seconds -> "plus ${g.n} " + plural(g.n, "sekunda", "sekundy", "sekund")
         }
-        return if (lostIn == null) gap else "$gap, tracisz ${inTurn(lostIn)}"
+        return if (lostIn == null) gap else "$gap, tracisz ${inTurn(lostIn.label)}"
     }
 
     /** "w Ósemce" for corners 1 to 10, "w zakręcie 11" from 11 on. */
