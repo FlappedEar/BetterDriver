@@ -260,6 +260,21 @@ enum ReviewBridge {
         library.coaching(reviewed: summary.reviewed, id: summary.id)
     }
 
+    /// The learning coach's cards on the Summary (FBBD-418, FBBD-419), as Android's. Reads files: not on the main thread.
+    static func exerciseCards(_ summary: SessionSummary) -> ExerciseCardsUi? {
+        library.exerciseCards(reviewed: summary.reviewed, id: summary.id)
+    }
+
+    /// Keeps the exercise picked for the next session, or a skip (nil); the cards as they now read. Not on the main thread.
+    static func pickExercise(_ pick: ExercisePickUi, exerciseId: String?, sessionId: String) -> ExerciseCardsUi? {
+        library.pickExercise(pick: pick, exerciseId: exerciseId, id: sessionId)
+    }
+
+    /// Keeps the answer to the result's optional question, or none (nil); the cards as they now read. Not on the main thread.
+    static func answerExercise(_ result: ExerciseResultUi, answer: String?, sessionId: String) -> ExerciseCardsUi? {
+        library.answerExercise(result: result, answer: answer, id: sessionId)
+    }
+
     /// The fastest lap against lap [index] of [summary]'s session; nil without a fastest lap.
     static func compare(_ summary: SessionSummary, lapIndex index: Int) -> LapCompare? {
         summary.reviewed.compare(otherIndex: Int32(index)).map(lapCompare)
