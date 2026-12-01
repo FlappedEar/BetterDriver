@@ -28,6 +28,10 @@ data class PlanPoint(
     val pedal: PedalState? = null,
     /** The steering wheel, degrees, positive left (FBBD-321). */
     val steerDeg: Double? = null,
+    /** Seconds since the pass's first point (FBBD-518); null in a plan saved before it. */
+    val seconds: Double? = null,
+    /** The measured throttle in percent (FBBD-518); null without the car's throttle. */
+    val throttlePct: Double? = null,
 )
 
 /** Where something happens on a pass: braking starts, the slowest point, back on throttle. */
@@ -60,6 +64,8 @@ data class PlanPass(
      * of the session share a time (F5). Null in a plan saved before it.
      */
     val lapStartSeconds: Double? = null,
+    /** The gear at the slowest point (FBBD-518), from the car's gearbox; null without engine speed. */
+    val apexGear: Int? = null,
 )
 
 /** One corner of the plan; [cornerId] is the track's CornerId (FBBD-172), null when the analysis had none. */
@@ -91,6 +97,9 @@ data class PlanCorner(
      * or with fewer than two passes.
      */
     val confirming: PlanPass? = null,
+    /** Where the corner itself starts and ends inside the window (FBBD-518); null in a plan saved before it. */
+    val cornerStartMeters: Double? = null,
+    val cornerEndMeters: Double? = null,
 ) {
     /**
      * The pass driven twice the coach aims at (FBBD-177, F4): the [target] where it is ahead of the
@@ -263,10 +272,12 @@ fun linePlan(
     identityRevision: Int?,
     beyond: BeyondBest? = line.beyondBest(),
 ): LinePlan {
-    fun point(p: LinePoint): PlanPoint {
+    fun point(p: LinePoint, first: Double?): PlanPoint {
         val at = unprojectCoordinate(p.eastMeters, p.northMeters, origin)
         return PlanPoint(
             p.progressMeters, at.latitudeDegrees, at.longitudeDegrees, p.offsetMeters, p.speedKmh, p.pedal, p.steerDeg,
+            if (p.time != null && first != null) p.time - first else null,
+            p.throttlePct,
         )
     }
     fun mark(pass: LinePass, progress: Double?, speed: Double? = null): PlanMark? {
@@ -283,9 +294,10 @@ fun linePlan(
         brake = mark(p, p.brakingPointMeters),
         apex = mark(p, p.minimumSpeedMeters, p.minimumSpeedKmh),
         throttle = mark(p, p.pickupMeters),
-        line = p.line.map(::point),
+        line = p.line.firstOrNull()?.time.let { first -> p.line.map { point(it, first) } },
         steering = p.steering,
         lapStartSeconds = p.lapStartSeconds,
+        apexGear = apexGear(line.gearbox, p),
     )
     fun edge(meters: Double, at: MetricPoint, progress: Double): PlanPoint {
         val g = unprojectCoordinate(at.eastMeters, at.northMeters, origin)
@@ -325,10 +337,19 @@ fun linePlan(
                     )
                 },
                 confirming = c.confirming?.let(::pass),
+                cornerStartMeters = c.cornerStartMeters,
+                cornerEndMeters = c.cornerEndMeters,
             )
         },
         gearbox = line.gearbox,
     )
+}
+
+/** The gear [pass] was in at its slowest point (FBBD-518); null without a gearbox or the engine speed there. */
+private fun apexGear(gearbox: Gearbox?, pass: LinePass): Int? {
+    val rpm = pass.apexRpm
+    val kmh = pass.minimumSpeedKmh
+    return if (gearbox == null || rpm == null || kmh == null) null else gearbox.gearAt(rpm, kmh / KmhPerMetrePerSecond)
 }
 
 private fun planBrakeRoom(beyond: BeyondBest, segmentId: String): PlanBrakeRoom? {
@@ -339,3 +360,5 @@ private fun planBrakeRoom(beyond: BeyondBest, segmentId: String): PlanBrakeRoom?
         room.peakG, room.trackG, beyond.limits.brakeCorners,
     )
 }
+
+private const val KmhPerMetrePerSecond = 3.6

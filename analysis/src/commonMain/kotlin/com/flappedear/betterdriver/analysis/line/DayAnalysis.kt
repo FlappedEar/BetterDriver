@@ -4,6 +4,7 @@ import com.flappedear.betterdriver.analysis.SessionAnalysis
 import com.flappedear.betterdriver.analysis.analyzeSession
 import com.flappedear.betterdriver.analysis.focus.median
 import com.flappedear.betterdriver.analysis.geo.GeoCoordinate
+import com.flappedear.betterdriver.timing.gear.Gearbox
 import kotlin.math.abs
 
 // The track day (FBBD-315): every session of one day at one track, read on the axis and corners of
@@ -80,6 +81,9 @@ data class DayCorner(
     val typicalAdvice: CornerAdvice,
     /** In the order the sessions were driven. */
     val sessions: List<DayCornerSession>,
+    /** Where the corner itself starts and ends inside the window (FBBD-518). */
+    val cornerStartMeters: Double? = null,
+    val cornerEndMeters: Double? = null,
 ) {
     val loss: DayLoss
         get() = when {
@@ -120,6 +124,8 @@ data class DayAnalysis(
     val identityRevision: Int? = null,
     /** The fastest lap's axis origin: where the corners' line points are measured from. */
     val origin: GeoCoordinate = GeoCoordinate(0.0, 0.0),
+    /** The car's gears as the day's sessions show them (FBBD-518); null without engine speed. */
+    val gearbox: Gearbox? = null,
 ) {
     /** Most time per lap first. */
     val ranked: List<DayCorner>
@@ -201,6 +207,7 @@ fun analyzeDay(
         corners = corners,
         identityRevision = analysis.identity?.number?.takeIf { analysis.identified },
         origin = axis.origin,
+        gearbox = line.gearbox,
     )
 }
 
@@ -242,5 +249,7 @@ private fun dayCorner(
             val typical = if (mine.isEmpty()) null else median(mine)
             DayCornerSession(l.session.label, l.session.id, mine.minOrNull(), typical)
         },
+        c.cornerStartMeters,
+        c.cornerEndMeters,
     )
 }
