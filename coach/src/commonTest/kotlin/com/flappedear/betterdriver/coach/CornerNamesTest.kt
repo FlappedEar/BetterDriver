@@ -46,7 +46,7 @@ class CornerNamesTest {
     }
 
     @Test
-    fun `a corner the driver named is said by its name, the others by number`() {
+    fun `a corner the driver named is said by its name - the others by number`() {
         val corners = CueEngine(track.copy(identity = named), CoachSettings(Verbosity.Full), reference()).corners
         assertEquals(listOf(null, "Remus", null, null), corners.map { it.name })
         assertEquals(listOf(1, 3, 4, 5), corners.map { it.label })
@@ -62,7 +62,7 @@ class CornerNamesTest {
     }
 
     @Test
-    fun `a track without names - Silesia Ring - says numbers only, as before`() {
+    fun `a track without names - Silesia Ring - says numbers only as before`() {
         val corners = CueEngine(track, CoachSettings(Verbosity.Full), reference()).corners
         assertTrue(corners.all { it.name == null })
         assertEquals("Turn 3, brake earlier", Phrases.corner(corners[1], Advice.BrakeEarlier()))
@@ -97,7 +97,7 @@ class CornerNamesTest {
     }
 
     @Test
-    fun `a corner off the centreline is said by the track corner it lies in, not the coach's count`() {
+    fun `a corner off the centreline is said by the track corner it lies in - not the coach's count`() {
         val r = reference()
         val path = r.path()
         val starts = assertNotNull(identity.place(frame, path.points, path.along))
