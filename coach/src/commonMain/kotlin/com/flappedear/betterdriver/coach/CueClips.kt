@@ -86,24 +86,26 @@ object CueClips {
     fun vocabulary(book: PhraseBook): Set<String> = vocabularies[book] ?: run {
         val corner = Corner(1, 0.0, 0.0, 0.0, 0.0, Turn.Straight)
         val samples = listOf(
-            // With the target (FBBD-242).
-            book.corner(corner, Advice.BrakeLater(SampleNumber, at = SampleNumber)),
-            book.corner(corner, Advice.BrakeEarlier(SampleNumber, at = SampleNumber)),
-            book.corner(corner, Advice.CarrySpeed(SampleNumber, goalKmh = SampleNumber)),
-            // Without it, as logged before FBBD-242.
-            book.corner(corner, Advice.BrakeLater(SampleNumber)),
-            // A language whose word for metres follows the number ("1 metr", "2 metry", "5 metrów").
-            book.corner(corner, Advice.BrakeLater(1)),
-            book.corner(corner, Advice.BrakeLater(2)),
+            // Each number said with its unit, in each form the unit takes after it (FBBD-502): "1 metr",
+            // "2 metry", "5 metrów"; the brake point when counted to the corner's start (FBBD-242).
+            *SampleCounts.flatMap { n ->
+                listOf(
+                    book.corner(corner, Advice.BrakeLater(n, at = n)),
+                    book.corner(corner, Advice.BrakeEarlier(n, at = n)),
+                    book.corner(corner, Advice.BrakeLater(n)),
+                    book.corner(corner, Advice.BrakeEarlier(n)),
+                    book.corner(corner, Advice.CarrySpeed(n, goalKmh = n)),
+                    book.corner(corner, Advice.Throttle(n, afterApex = n)),
+                    book.corner(corner, Advice.Throttle(n, afterApex = -n)),
+                    book.corner(corner, Advice.Steer(SteerAdvice.OpenEarlier(n))),
+                )
+            }.toTypedArray(),
             book.corner(corner, Advice.BrakeEarlier()),
-            book.corner(corner, Advice.CarrySpeed(SampleNumber)),
             // Said without the number below High confidence (FBBD-177).
             book.corner(corner, Advice.BrakeLater(SampleNumber, precise = false)),
             book.corner(corner, Advice.CarrySpeed(SampleNumber, precise = false)),
             // The line and the throttle (FBBD-307, UI-168 B, UI-169 C), both ways.
             book.corner(corner, Advice.Line(SampleNumber), Advice.Line(-SampleNumber)),
-            book.corner(corner, Advice.Throttle(SampleNumber, afterApex = SampleNumber)),
-            book.corner(corner, Advice.Throttle(SampleNumber, afterApex = -SampleNumber)),
             book.corner(corner, Advice.Throttle(SampleNumber, afterApex = 0)),
             book.corner(corner, Advice.Throttle(SampleNumber, precise = false), Advice.Throttle(-SampleNumber, false)),
             // The hands on the FR-S (FBBD-321, round 54).
@@ -111,7 +113,7 @@ object CueClips {
             book.corner(corner, Advice.Steer(SteerAdvice.Smoother), Advice.Steer(SteerAdvice.Oversteer)),
             book.corner(corner, Advice.Steer(SteerAdvice.OpenEarlier(SampleNumber)), Advice.Throttle(SampleNumber)),
             book.corner(corner, Advice.Steer(SteerAdvice.OpenEarlier(SampleNumber), precise = false)),
-            // The gears (FBBD-326): "Turn 1, brake at 10, 10 later, second".
+            // The gears (FBBD-326): "Turn 1, brake 10 metres later, 10 before the turn, second".
             *(1..SampleGears).map {
                 book.corner(corner, Advice.BrakeLater(SampleNumber, at = SampleNumber), Advice.Gear(it))
             }.toTypedArray(),
@@ -144,6 +146,9 @@ object CueClips {
         key.map { if (it.isLetterOrDigit()) it.lowercaseChar() else '_' }.joinToString("") + ".wav"
 
     private const val SampleNumber = 10
+
+    /** Numbers whose unit takes each of its forms after them: 1 metr, 2 metry, 10 metrów. */
+    private val SampleCounts = listOf(1, 2, SampleNumber)
     private const val SampleGears = 6
 
     /** The corners of a sample out-lap plan: as many as the plan says (UI-174 A). */

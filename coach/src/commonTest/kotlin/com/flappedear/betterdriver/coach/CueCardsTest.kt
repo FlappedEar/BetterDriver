@@ -14,7 +14,8 @@ import kotlin.test.assertTrue
 class CueCardsTest {
     private val before = CornerPass(2, 4, 480.0, 560.0, 152.0, 70.0, 8_800_000)
     private val corner = Cue(
-        5, 0, 5, CueKind.Corner, "Turn 2, brake at 65, 15 later", 2, Advice.BrakeLater(15, at = 65), before,
+        5, 0, 5, CueKind.Corner, "Turn 2, brake 15 metres later, 65 before the turn", 2,
+        Advice.BrakeLater(15, at = 65), before,
         before.copy(brakeAt = 495.0, minKmh = 71.0, timeMicros = 8_500_000),
     )
 
@@ -30,7 +31,7 @@ class CueCardsTest {
         assertEquals("Lap 4 · Turn 2", better.place)
         assertEquals("Better", better.verdict)
         assertEquals(CueVerdictTone.Gain, better.tone)
-        assertEquals("“Turn 2, brake at 65, 15 later”", better.quote)
+        assertEquals("“Turn 2, brake 15 metres later, 65 before the turn”", better.quote)
         assertEquals("High confidence", better.confidence)
         val outcome = assertNotNull(better.outcome)
         assertTrue(outcome.startsWith("Braked at ") && "gained" in outcome, outcome)

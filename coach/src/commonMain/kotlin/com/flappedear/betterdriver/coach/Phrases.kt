@@ -17,7 +17,7 @@ interface PhraseBook {
     /** How a corner is said: "Turn 3". */
     fun turn(n: Int): String
 
-    /** The words of [a] in a corner cue: "brake at 100, 10 later", "tighter at the apex". */
+    /** The words of [a] in a corner cue: "brake 10 metres later", "tighter at the apex". */
     fun words(a: Advice): String
 
     /**
@@ -34,7 +34,7 @@ interface PhraseBook {
     /** Its coach line: "Today: T9 · T1 · T4 · ≈ 1.0 s to find"; [seconds] null when not known. */
     fun planLine(turns: List<Int>, seconds: Double?): String
 
-    /** [cue] with its target only, for a straight too short for the whole cue; null if there is none. */
+    /** [cue] without its brake point, for a straight too short for the whole cue (FBBD-502); null if no shorter. */
     fun shortCorner(cue: Cue): String?
 
     /** The coach line on the track screen for advice with its target; null if the line is the words said. */
@@ -82,6 +82,17 @@ interface PhraseBook {
  */
 data class Moved(val advice: Advice, val by: Double?)
 
+/**
+ * [a] without its brake point (FBBD-502), for a straight too short for the whole cue: the change
+ * alone, "brake 10 metres later". Null when [a] has no brake point to leave out, or no numbers.
+ */
+internal fun shortChange(a: Advice?): Advice? = when {
+    a == null || !a.precise -> null
+    a is Advice.BrakeLater && a.at != null -> a.copy(at = null)
+    a is Advice.BrakeEarlier && a.at != null && a.meters != null -> a.copy(at = null)
+    else -> null
+}
+
 /** "−0.09 s" for time gained, "+0.05 s" for time lost, with [comma] as the decimal mark. */
 internal fun signedSeconds(gainSeconds: Double, comma: Boolean): String {
     return (if (gainSeconds >= 0) "\u2212" else "+") + decimals(kotlin.math.abs(gainSeconds), 2, comma) + " s"
@@ -111,36 +122,36 @@ private const val TenthsPerMinute = 600L
  * evidence is strong enough for them (FBBD-177). Corners are named by the track's corner numbers
  * (FBBD-172), the ones the lap analysis shows.
  *
- * A corner cue says the target first, then the change from the last pass (FBBD-242, Arek's picks
- * UI-87 C and UI-88 C): "Turn 3, brake at 100, 10 later", "Turn 3, 60 at the apex, 5 more". Advice
- * without a target (logged before FBBD-242) is said as before: "Turn 3, brake 10 metres later".
+ * A corner cue says the change from the last pass with its unit (FBBD-502, Arek after the sim test
+ * on 1 Dec 2026): "Turn 3, brake 10 metres later", "Turn 3, 5 kilometres an hour faster at the apex".
+ * The brake point itself is said only when counted to the corner's start, which the driver can see
+ * (FBBD-242): "Turn 3, brake 10 metres later, 100 before the turn"; never to the apex.
  * The line and the throttle (FBBD-307, round 43): "Turn 1, tighter at the apex" without a number
- * (UI-168 B), "Turn 1, throttle 5 after the apex", the target only (UI-169 C), and at most two in
- * one cue (UI-170 B): "Turn 1, tighter at the apex, throttle 5 after the apex". The hands on the
+ * (UI-168 B), "Turn 1, throttle 5 metres after the apex", the target only (UI-169 C), and at most two in
+ * one cue (UI-170 B): "Turn 1, tighter at the apex, throttle 5 metres after the apex". The hands on the
  * FR-S (FBBD-321, round 54): why first, then what to do (UI-270 B), "Turn 6, front slid, slower in";
- * straightening with the throttle (UI-271 B), "Turn 6, straighten 10 earlier, throttle 5 after the
- * apex"; "one smooth turn" and "rear stepped out, gentler throttle" (UI-272 A). The gear (FBBD-326,
- * round 56) with the brake cue (UI-279 A): "Turn 7, brake at 80, 10 later, second".
+ * straightening with the throttle (UI-271 B), "Turn 6, straighten 10 metres earlier, throttle 5
+ * metres after the apex"; "one smooth turn" and "rear stepped out, gentler throttle" (UI-272 A). The gear (FBBD-326,
+ * round 56) with the brake cue (UI-279 A): "Turn 7, brake 10 metres later, second".
  */
 @Suppress("TooManyFunctions", "CyclomaticComplexMethod") // Each phrase with its few forms.
 object Phrases : PhraseBook {
     override fun turn(n: Int) = "Turn $n"
 
-    /** The advice part of a corner cue: "brake at 100, 10 later", "tighter at the apex" (UI-168 B). */
+    /** The advice part of a corner cue: "brake 10 metres later", "tighter at the apex" (UI-168 B). */
     override fun words(a: Advice): String = when (a) {
         is Advice.BrakeLater -> when {
             !a.precise -> "brake a little later"
-            a.at != null -> "brake at ${a.at}, ${a.meters} later"
-            else -> "brake ${a.meters} metres later"
+            else -> "brake ${a.meters} ${metres(a.meters)} later" + beforeTurn(a.at)
         }
         is Advice.BrakeEarlier -> when {
-            a.precise && a.at != null && a.meters != null -> "brake at ${a.at}, ${a.meters} earlier"
+            a.precise && a.meters != null -> "brake ${a.meters} ${metres(a.meters)} earlier" + beforeTurn(a.at)
             else -> "brake earlier"
         }
+        // The apex speed to reach stays on the coach line ([line]); said, the change (FBBD-502).
         is Advice.CarrySpeed -> when {
             !a.precise -> "carry a little more speed"
-            a.goalKmh != null -> "${a.goalKmh} at the apex, ${a.kmh} more"
-            else -> "carry ${a.kmh} more"
+            else -> "${a.kmh} ${kilometres(a.kmh)} an hour faster at the apex"
         }
         is Advice.Line -> if (a.tighterMeters >= 0) "tighter at the apex" else "wider at the apex"
         is Advice.Throttle -> {
@@ -148,8 +159,8 @@ object Phrases : PhraseBook {
             when {
                 !a.precise || after == null -> if (a.earlierMeters >= 0) "throttle earlier" else "throttle later"
                 after == 0 -> "throttle at the apex"
-                after > 0 -> "throttle $after after the apex"
-                else -> "throttle ${-after} before the apex"
+                after > 0 -> "throttle $after ${metres(after)} after the apex"
+                else -> "throttle ${-after} ${metres(-after)} before the apex"
             }
         }
         is Advice.Steer -> when (val w = a.what) {
@@ -157,52 +168,54 @@ object Phrases : PhraseBook {
             SteerAdvice.More -> "ran wide, turn in more"
             SteerAdvice.Smoother -> "one smooth turn"
             SteerAdvice.Oversteer -> "rear stepped out, gentler throttle"
-            is SteerAdvice.OpenEarlier -> if (a.precise) "straighten ${w.meters} earlier" else "straighten earlier"
+            is SteerAdvice.OpenEarlier ->
+                if (a.precise) "straighten ${w.meters} ${metres(w.meters)} earlier" else "straighten earlier"
         }
         is Advice.Gear -> gearWord(a.gear)
         // The learning coach's exercise (FBBD-418).
         is Advice.BrakeToThrottle -> "brake to throttle"
     }
 
-    /** The gear by its name (UI-279 A): "Turn 7, brake at 80, second". */
+    /** ", 100 before the turn": the brake point counted to the corner's start, when there is one (FBBD-242). */
+    private fun beforeTurn(at: Int?): String = at?.let { ", $it before the turn" } ?: ""
+
+    private fun metres(n: Int) = if (n == 1) "metre" else "metres"
+
+    private fun kilometres(n: Int) = if (n == 1) "kilometre" else "kilometres"
+
+    /** The gear by its name (UI-279 A): "Turn 7, brake 10 metres later, second". */
     private fun gearWord(gear: Int): String =
         listOf("first", "second", "third", "fourth", "fifth", "sixth").getOrElse(gear - 1) { "gear $gear" }
 
     /**
-     * [cue] with its target only, for a straight too short for the whole cue (FBBD-242): "Turn 3,
-     * brake at 100", "Turn 3, 60 at the apex"; a cue with two things to change says the first alone.
-     * Null when the cue has no target or is already short.
+     * [cue] with its change only, for a straight too short for the whole cue: "Turn 3, brake 10
+     * metres later" without ", 100 before the turn" (FBBD-502); a cue with two things to change says
+     * the first alone (UI-170 B). Null when the cue is already short.
      */
     override fun shortCorner(cue: Cue): String? {
         val a = cue.advice
-        val target = when {
-            // Two in one cue (UI-170 B): the first alone.
-            a != null && cue.also != null -> shortTarget(a) ?: words(a)
-            else -> shortTarget(a)
+        val change = if (a != null && cue.also != null) {
+            words(shortChange(a) ?: a)
+        } else {
+            shortChange(a)?.let { words(it) }
         }
         val turn = cue.heardTurn
-        return if (target == null || turn == null) null else "Turn $turn, $target".takeIf { it != cue.text }
-    }
-
-    /** [a]'s target alone: "brake at 100", "60 at the apex"; null without one, or when [a] is no longer. */
-    private fun shortTarget(a: Advice?): String? = when {
-        a == null || !a.precise -> null
-        a is Advice.BrakeLater && a.at != null -> "brake at ${a.at}"
-        a is Advice.BrakeEarlier && a.at != null -> "brake at ${a.at}"
-        a is Advice.CarrySpeed && a.goalKmh != null -> "${a.goalKmh} at the apex"
-        else -> null
+        return if (change == null || turn == null) null else "Turn $turn, $change".takeIf { it != cue.text }
     }
 
     /**
-     * The coach line on the track screen for advice with its target (UI-87 C, UI-88 C):
-     * "Brake at 100 m · 10 later", "60 km/h at the apex · 5 more". Null for any other advice, whose
-     * line is the spoken words.
+     * The coach line on the track screen, with units (UI-87 C, UI-88 C, FBBD-502): "Brake 100 m before
+     * the turn · 10 m later", "Brake 10 m later", "60 km/h at the apex · 5 km/h faster". Null for any
+     * other advice, whose line is the spoken words.
      */
     override fun line(a: Advice): String? = when {
         !a.precise -> null
-        a is Advice.BrakeLater && a.at != null -> "Brake at ${a.at} m · ${a.meters} later"
-        a is Advice.BrakeEarlier && a.at != null && a.meters != null -> "Brake at ${a.at} m · ${a.meters} earlier"
-        a is Advice.CarrySpeed && a.goalKmh != null -> "${a.goalKmh} km/h at the apex · ${a.kmh} more"
+        a is Advice.BrakeLater -> a.at?.let { "Brake $it m before the turn · ${a.meters} m later" }
+            ?: "Brake ${a.meters} m later"
+        a is Advice.BrakeEarlier && a.meters != null ->
+            a.at?.let { "Brake $it m before the turn · ${a.meters} m earlier" } ?: "Brake ${a.meters} m earlier"
+        a is Advice.CarrySpeed -> a.goalKmh?.let { "$it km/h at the apex · ${a.kmh} km/h faster" }
+            ?: "${a.kmh} km/h faster at the apex"
         a is Advice.Throttle && a.afterApex != null -> when {
             a.afterApex == 0 -> "Throttle at the apex"
             a.afterApex > 0 -> "Throttle ${a.afterApex} m after the apex"

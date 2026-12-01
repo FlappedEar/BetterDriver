@@ -31,44 +31,66 @@ class TargetCuesTest {
     }
 
     @Test
-    fun `without a corner start - or braking past it - the apex is the mark`() {
-        assertEquals(Advice.BrakeLater(15, at = 160), advise(pass(brakeAt = 85.0), target, corner.copy(entryAt = null)))
-        // A brake point at or past the corner's start would be "at 0" or less: counted to the apex.
+    fun `without a corner start - or braking past it - only the change is asked for`() {
+        // No track identity (Silesia Ring without names, Virtual BetterDriver today): never counted to
+        // the apex, which the driver cannot see from the brake point (FBBD-502).
+        assertEquals(Advice.BrakeLater(15), advise(pass(brakeAt = 85.0), target, corner.copy(entryAt = null)))
+        assertEquals(
+            Advice.BrakeEarlier(15),
+            advise(pass(brakeAt = 115.0, minKmh = 56.0), target, corner.copy(entryAt = null)),
+        )
+        // A brake point at or past the corner's start would be "0 before the turn" or less: no brake point.
         val late = corner.copy(entryAt = 102.0)
-        assertEquals(260.0, brakeAnchor(late, 100.0))
+        assertNull(brakeAnchor(late, 100.0))
+        assertEquals(Advice.BrakeLater(15), advise(pass(brakeAt = 85.0), target, late))
         assertEquals(200.0, brakeAnchor(corner, 100.0))
     }
 
     @Test
-    fun `cues say the target - then the change`() {
-        assertEquals("Turn 3, brake at 100, 10 later", Phrases.corner(corner, Advice.BrakeLater(10, at = 100)))
-        assertEquals("Turn 3, brake at 120, 10 earlier", Phrases.corner(corner, Advice.BrakeEarlier(10, at = 120)))
-        assertEquals("Turn 3, 60 at the apex, 5 more", Phrases.corner(corner, Advice.CarrySpeed(5, goalKmh = 60)))
+    fun `cues say the change with its unit - the brake point only before the corner's start`() {
+        assertEquals(
+            "Turn 3, brake 10 metres later, 100 before the turn",
+            Phrases.corner(corner, Advice.BrakeLater(10, at = 100)),
+        )
+        assertEquals(
+            "Turn 3, brake 10 metres earlier, 120 before the turn",
+            Phrases.corner(corner, Advice.BrakeEarlier(10, at = 120)),
+        )
+        assertEquals("Turn 3, brake 10 metres earlier", Phrases.corner(corner, Advice.BrakeEarlier(10)))
+        // The apex speed stays on the coach line; said, the change.
+        assertEquals(
+            "Turn 3, 5 kilometres an hour faster at the apex",
+            Phrases.corner(corner, Advice.CarrySpeed(5, goalKmh = 60)),
+        )
+        assertEquals("Turn 3, 1 kilometre an hour faster at the apex", Phrases.corner(corner, Advice.CarrySpeed(1)))
         // Below High confidence, no numbers, as before (FBBD-177).
         assertEquals("Turn 3, brake a little later", Phrases.corner(corner, Advice.BrakeLater(10, false, 100)))
         assertEquals("Turn 3, brake earlier", Phrases.corner(corner, Advice.BrakeEarlier(10, false, 120)))
         assertEquals("Turn 3, carry a little more speed", Phrases.corner(corner, Advice.CarrySpeed(5, false, 60)))
         // Logged before FBBD-242, without a target.
         assertEquals("Turn 3, brake 10 metres later", Phrases.corner(corner, Advice.BrakeLater(10)))
-        assertEquals("Turn 3, carry 5 more", Phrases.corner(corner, Advice.CarrySpeed(5)))
+        assertEquals("Turn 3, 5 kilometres an hour faster at the apex", Phrases.corner(corner, Advice.CarrySpeed(5)))
     }
 
     @Test
-    fun `a straight too short for the whole cue gets the target alone`() {
+    fun `a straight too short for the whole cue gets the change alone`() {
         fun cue(a: Advice) = Cue(1, 0, 4, CueKind.Corner, Phrases.corner(corner, a), 2, a, turn = 3)
-        assertEquals("Turn 3, brake at 100", Phrases.shortCorner(cue(Advice.BrakeLater(10, at = 100))))
-        assertEquals("Turn 3, 60 at the apex", Phrases.shortCorner(cue(Advice.CarrySpeed(5, goalKmh = 60))))
+        assertEquals("Turn 3, brake 10 metres later", Phrases.shortCorner(cue(Advice.BrakeLater(10, at = 100))))
+        assertEquals("Turn 3, brake 10 metres earlier", Phrases.shortCorner(cue(Advice.BrakeEarlier(10, at = 120))))
+        assertNull(Phrases.shortCorner(cue(Advice.CarrySpeed(5, goalKmh = 60))))
         assertNull(Phrases.shortCorner(cue(Advice.BrakeLater(10, false, 100))))
         assertNull(Phrases.shortCorner(cue(Advice.BrakeLater(10))))
     }
 
     @Test
-    fun `the coach line shows the target with its unit`() {
-        assertEquals("Brake at 100 m · 10 later", Phrases.line(Advice.BrakeLater(10, at = 100)))
-        assertEquals("Brake at 120 m · 10 earlier", Phrases.line(Advice.BrakeEarlier(10, at = 120)))
-        assertEquals("60 km/h at the apex · 5 more", Phrases.line(Advice.CarrySpeed(5, goalKmh = 60)))
+    fun `the coach line shows every number with its unit`() {
+        assertEquals("Brake 100 m before the turn · 10 m later", Phrases.line(Advice.BrakeLater(10, at = 100)))
+        assertEquals("Brake 120 m before the turn · 10 m earlier", Phrases.line(Advice.BrakeEarlier(10, at = 120)))
+        assertEquals("Brake 10 m later", Phrases.line(Advice.BrakeLater(10)))
+        assertEquals("60 km/h at the apex · 5 km/h faster", Phrases.line(Advice.CarrySpeed(5, goalKmh = 60)))
+        assertEquals("5 km/h faster at the apex", Phrases.line(Advice.CarrySpeed(5)))
         assertNull(Phrases.line(Advice.BrakeLater(10, false, 100)))
-        assertNull(Phrases.line(Advice.CarrySpeed(5)))
+        assertNull(Phrases.line(Advice.BrakeEarlier()))
     }
 
     @Test
@@ -129,6 +151,6 @@ class TargetCuesTest {
         assertEquals(3, words("105"), "1 oh 5")
         assertEquals(3, words("150"), "1 50")
         assertEquals(2, words("200"), "2 hundred")
-        assertEquals(7, words("Turn 3, brake at 105"))
+        assertEquals(8, words("Turn 3, brake 105 metres later"))
     }
 }

@@ -174,8 +174,8 @@ class CoachLines(private val phrases: PhraseBook) {
     }
 
     /**
-     * The cue without "Turn N, ", since the corner is shown beside it: "Brake at 100 m · 10 later"
-     * ([PhraseBook.line]), or the words said: "Brake a little later", "That worked". A cue of two
+     * The cue without "Turn N, ", since the corner is shown beside it: "Brake 100 m before the
+     * turn · 10 m later" ([PhraseBook.line]), or the words said: "Brake a little later", "That worked". A cue of two
      * shows each part as its own line would (UI-170 B).
      */
     private fun lineText(cue: Cue): String {

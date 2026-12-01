@@ -160,7 +160,7 @@ object SettingsCore {
     val minPitch: Float = Speech.MinPitch
     val maxPitch: Float = Speech.MaxPitch
 
-    /** The cue Test voice says, as on Android: "Turn 2, brake at 100, 10 later". */
+    /** The cue Test voice says, as on Android: "Turn 2, brake 10 metres later, 100 before the turn". */
     fun sampleCue(language: CoachLanguage): String = PhraseBook.of(language).corner(
         Corner(SampleCorner, 0.0, 0.0, 0.0, 0.0, Turn.Straight),
         Advice.BrakeLater(SampleMeters, at = SampleAt),

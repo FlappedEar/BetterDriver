@@ -13,15 +13,31 @@ class PolishPhrasesTest {
     private val pl = PolishPhrases
 
     @Test
-    fun `corner cues say the target first, then the change`() {
-        assertEquals("Trójka, hamuj na 100, 10 później", pl.corner(corner, Advice.BrakeLater(10, at = 100)))
-        assertEquals("Trójka, hamuj na 120, 10 wcześniej", pl.corner(corner, Advice.BrakeEarlier(10, at = 120)))
-        assertEquals("Trójka, 60 w apeksie, 5 więcej", pl.corner(corner, Advice.CarrySpeed(5, goalKmh = 60)))
+    fun `corner cues say the change with its unit, the brake point only before the corner's start`() {
+        assertEquals(
+            "Trójka, hamuj 10 metrów później, 100 przed zakrętem",
+            pl.corner(corner, Advice.BrakeLater(10, at = 100)),
+        )
+        assertEquals(
+            "Trójka, hamuj 10 metrów wcześniej, 120 przed zakrętem",
+            pl.corner(corner, Advice.BrakeEarlier(10, at = 120)),
+        )
+        assertEquals("Trójka, hamuj 10 metrów wcześniej", pl.corner(corner, Advice.BrakeEarlier(10)))
+        assertEquals(
+            "Trójka, szybciej w apeksie o 5 kilometrów na godzinę",
+            pl.corner(corner, Advice.CarrySpeed(5, goalKmh = 60)),
+        )
+        assertEquals(
+            "Trójka, szybciej w apeksie o 1 kilometr na godzinę",
+            pl.corner(corner, Advice.CarrySpeed(1)),
+        )
+        assertEquals("Trójka, szybciej w apeksie o 3 kilometry na godzinę", pl.corner(corner, Advice.CarrySpeed(3)))
         assertEquals("Trójka, hamuj trochę później", pl.corner(corner, Advice.BrakeLater(10, precise = false)))
         assertEquals("Trójka, trochę więcej prędkości", pl.corner(corner, Advice.CarrySpeed(5, precise = false)))
         assertEquals("Trójka, hamuj wcześniej", pl.corner(corner, Advice.BrakeEarlier()))
         assertEquals("Trójka, hamuj 15 metrów później", pl.corner(corner, Advice.BrakeLater(15)))
-        assertEquals("Trójka, 5 więcej", pl.corner(corner, Advice.CarrySpeed(5)))
+        assertEquals("Trójka, gaz 15 metrów przed apeksem", pl.corner(corner, Advice.Throttle(5, afterApex = -15)))
+        assertEquals("Trójka, gaz 2 metry za apeksem", pl.corner(corner, Advice.Throttle(5, afterApex = 2)))
     }
 
     @Test
@@ -36,9 +52,11 @@ class PolishPhrasesTest {
     fun `short cue, coach line and praise`() {
         val advice = Advice.BrakeLater(10, at = 100)
         val cue = Cue(1, 0, 5, CueKind.Corner, pl.corner(corner, advice), 3, advice, turn = 3)
-        assertEquals("Trójka, hamuj na 100", pl.shortCorner(cue))
-        assertEquals("Hamuj na 100 m · 10 później", pl.line(advice))
-        assertEquals("60 km/h w apeksie · 5 więcej", pl.line(Advice.CarrySpeed(5, goalKmh = 60)))
+        assertEquals("Trójka, hamuj 10 metrów później", pl.shortCorner(cue))
+        assertEquals("Hamuj 100 m przed zakrętem · 10 m później", pl.line(advice))
+        assertEquals("Hamuj 10 m później", pl.line(Advice.BrakeLater(10)))
+        assertEquals("60 km/h w apeksie · 5 km/h szybciej", pl.line(Advice.CarrySpeed(5, goalKmh = 60)))
+        assertEquals("Szybciej w apeksie o 5 km/h", pl.line(Advice.CarrySpeed(5)))
         assertNull(pl.line(Advice.BrakeLater(10, precise = false)))
         assertEquals("Trójka, to zadziałało", pl.praise(corner, Praise.Worked))
         assertEquals("Trójka, najlepiej dotąd", pl.praise(corner, Praise.BestYet))
@@ -85,7 +103,7 @@ class PolishPhrasesTest {
         }
         assertTrue(CueClips.covers(pl.praise(corner, Praise.Worked), pl))
         assertTrue(CueClips.covers("Zakręt 12, najlepiej dotąd", pl))
-        assertFalse(CueClips.covers("Trójka, hamuj na 1500, 10 później", pl))
+        assertFalse(CueClips.covers("Trójka, hamuj 10 metrów później, 1500 przed zakrętem", pl))
         // English clips do not say Polish phrases.
         assertFalse(CueClips.covers(pl.corner(corner, Advice.BrakeLater(10, at = 100))))
     }
@@ -104,8 +122,8 @@ class PolishPhrasesTest {
 
     @Test
     fun `a whole hundred is one word long`() {
-        val one = pl.durationMicros("Trójka, hamuj na 200")
-        val two = pl.durationMicros("Trójka, hamuj na 210")
+        val one = pl.durationMicros("Trójka, hamuj 10 metrów później, 200 przed zakrętem")
+        val two = pl.durationMicros("Trójka, hamuj 10 metrów później, 210 przed zakrętem")
         assertEquals(400_000L, two - one)
         assertEquals(PhraseBook.of(CoachLanguage.Polish), pl)
         assertEquals(PhraseBook.of(CoachLanguage.English), Phrases)

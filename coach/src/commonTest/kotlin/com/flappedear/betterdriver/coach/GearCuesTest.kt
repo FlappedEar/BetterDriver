@@ -13,7 +13,8 @@ import kotlin.test.assertTrue
 
 /**
  * The gear in the corner (FBBD-326), as Arek picked on the UI review page, round 56: the gear said
- * with the brake cue (UI-279 A, "Siódemka, hamuj na 80, dwójka"), driven in M with the paddles (UI-278 A).
+ * with the brake cue (UI-279 A, "Siódemka, hamuj 10 metrów później, 80 przed zakrętem, dwójka"),
+ * driven in M with the paddles (UI-278 A).
  */
 class GearCuesTest {
     private val left =
@@ -40,12 +41,15 @@ class GearCuesTest {
     @Test
     fun `the gear is said with the brake cue - in English and Polish`() {
         val brake = Advice.BrakeLater(10, at = 80)
-        assertEquals("Turn 7, brake at 80, 10 later, second", Phrases.corner(left, brake, Advice.Gear(2)))
+        assertEquals(
+            "Turn 7, brake 10 metres later, 80 before the turn, second",
+            Phrases.corner(left, brake, Advice.Gear(2)),
+        )
         assertEquals("Turn 7, second", Phrases.corner(left, Advice.Gear(2)))
         assertEquals("Second gear", Phrases.line(Advice.Gear(2)))
         assertEquals("Dwójka", PolishPhrases.line(Advice.Gear(2)))
         val pl = PolishPhrases.corner(left, brake, Advice.Gear(2))
-        assertTrue(pl.startsWith("Siódemka, hamuj na 80"), pl)
+        assertTrue(pl.startsWith("Siódemka, hamuj 10 metrów później, 80 przed zakrętem"), pl)
         assertTrue(pl.endsWith(", dwójka"), pl)
         // Pre-rendered voices have every gear.
         (1..6).forEach { g ->

@@ -85,13 +85,13 @@ class CueClipSetTest {
     @Test
     fun aMissingOrSilentClipIsDeletedAndNoSetIsLoaded() {
         val f = files(CoachLanguage.English)
-        f.remove("brake at")
+        f.remove("before the turn")
         f["point"] = Wav.write(Pcm(rate, ShortArray(800)))
-        f["later"] = ByteArray(12)
+        f["metres later"] = ByteArray(12)
         val loaded = load(CoachLanguage.English, f)
         assertNull(loaded.set)
         assertEquals(3, loaded.bad)
-        assertTrue("point" !in f && "later" !in f, "damaged clips are rendered again next time")
+        assertTrue("point" !in f && "metres later" !in f, "damaged clips are rendered again next time")
     }
 
     @Test

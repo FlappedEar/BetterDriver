@@ -209,10 +209,11 @@ data class Speech(
 
 /**
  * What the coach asks for at one corner. Below High confidence (FBBD-177) it is said without its
- * numbers ([precise] false): "brake a little later", not "brake at 100, 10 later".
+ * numbers ([precise] false): "brake a little later", not "brake 10 metres later".
  *
  * Each carries the target as well as the change (FBBD-242, UI-87 C, UI-88 C): [BrakeLater.at] and
- * [BrakeEarlier.at] are where to brake, in metres before the corner ([brakeAnchor]), and
+ * [BrakeEarlier.at] are where to brake, in metres before the corner's start ([brakeAnchor]; null at
+ * a corner without a start, FBBD-502), and
  * [CarrySpeed.goalKmh] the apex speed to reach. Advice logged before FBBD-242 has no target (null).
  */
 sealed interface Advice {
@@ -270,7 +271,7 @@ sealed interface Advice {
     /**
      * Which gear to be in at the corner (FBBD-326), from the line plan: the car pulls harder in
      * [gear] from the slowest point than in the one the last pass was in. Said with the brake cue
-     * (UI-279 A): "Turn 7, brake at 80, second"; Arek shifts with the paddles in M (UI-278 A).
+     * (UI-279 A): "Turn 7, brake 10 metres later, second"; Arek shifts with the paddles in M (UI-278 A).
      */
     data class Gear(val gear: Int, override val precise: Boolean = true) : Advice
 
