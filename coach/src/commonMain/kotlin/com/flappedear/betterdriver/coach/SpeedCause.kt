@@ -8,8 +8,8 @@ import com.flappedear.betterdriver.timing.steering.SteerAdvice
  * the km/h (FBBD-502, Arek 1 Dec 2026: "more speed" alone is no cue; the speed comes from the exit and
  * the gear): what [pass] did differently from [target], as data shows it. First a lower gear: the line
  * plan's ([gearChange]) or the one [target] was in at its slowest point ([targetGear]); then the
- * throttle back on earlier ([pickupChange]); then straightening earlier ([steerChange]). Null when
- * none of them shows.
+ * throttle back on earlier ([pickupChange]); then straightening earlier ([steerChange]). When the rear
+ * stepped out, that warning instead. Null when none of them shows.
  */
 fun speedCause(
     pass: CornerPass,
@@ -19,9 +19,12 @@ fun speedCause(
     gearbox: Gearbox? = null,
 ): Advice? {
     if (pass.timeMicros - target.timeMicros < MinLossMicros) return null
+    val steer = steerChange(pass, target, corner)
+    // The rear stepped out: "gentler throttle" stays, never "throttle earlier" in its place (as in cornerAdvice).
+    if (SteerAdvice.Oversteer in steer) return Advice.Steer(SteerAdvice.Oversteer)
     val gear = gearChange(pass, plannedGear, gearbox) ?: targetGear(pass, target, gearbox)
     val pickup = pickupChange(pass, target)?.takeIf { it > 0 }
-    val open = steerChange(pass, target, corner).firstOrNull { it is SteerAdvice.OpenEarlier }
+    val open = steer.firstOrNull { it is SteerAdvice.OpenEarlier }
     return gear?.let { Advice.Gear(it) }
         ?: pickup?.let { Advice.Throttle(it, afterApex = pickupAfterApex(target)) }
         ?: open?.let { Advice.Steer(it) }
