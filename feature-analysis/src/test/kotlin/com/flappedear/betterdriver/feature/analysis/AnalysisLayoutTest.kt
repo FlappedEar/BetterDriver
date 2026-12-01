@@ -89,6 +89,46 @@ abstract class AnalysisLayoutTest(private val device: String) {
     }
 
     /**
+     * The learning coach's result and pick are pinned first on the Summary (UI-325 A, UI-323 B), above
+     * the next-session focus: the result, its question's answers in the card (UI-326 A), then one line
+     * per exercise (UI-324 B). A tap picks, skips or answers.
+     */
+    @Test
+    fun exerciseResultAndPickPinnedFirst() {
+        val picked = ArrayList<String?>()
+        val answered = ArrayList<String?>()
+        compose.edgeToEdge()
+        compose.setContent {
+            AppScreen {
+                AnalysisScreen(
+                    AnalysisState.Ready(PreviewUi.copy(map = PreviewMap, exercise = PreviewExercise)),
+                    onCompare = {},
+                    layout = deviceLayout(),
+                    onExercisePick = { _, id -> picked += id },
+                    onExerciseAnswer = { _, a -> answered += a },
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.saveScreenshot(device, "analysis_exercise_cards")
+        val problems = compose.layoutProblems()
+        check(problems.isEmpty()) { "exercise cards on $device:\n" + problems.joinToString("\n") }
+        fun top(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().positionInRoot.y
+        check(top(ExerciseResultTag) < top(ExercisePickTag) && top(ExercisePickTag) < top(NextSessionTag)) {
+            "result at ${top(ExerciseResultTag)}, pick at ${top(ExercisePickTag)}, " +
+                "next at ${top(NextSessionTag)} on $device"
+        }
+        compose.onNode(hasText("Why the gap?")).assertExists()
+        compose.onNodeWithTag(ExerciseAnswerTagPrefix + "onPurpose").performScrollTo().performClick()
+        compose.onNode(hasText("Corner 9 · Brake to throttle")).assertExists()
+        compose.onNode(hasText("1.3 s → 0.4 s or less off both pedals")).assertExists()
+        compose.onNodeWithTag(ExerciseOptionTagPrefix + "s2/brakeToThrottle/c9").performScrollTo().performClick()
+        compose.onNodeWithTag(ExerciseSkipTag).performScrollTo().performClick()
+        check(answered == listOf("onPurpose")) { "answered $answered" }
+        check(picked == listOf("s2/brakeToThrottle/c9", null)) { "picked $picked" }
+    }
+
+    /**
      * What came of the last focus (FBBD-180) follows the lap times, so the next focus and the best
      * lap stay first. Measured unclipped: on a phone on its side the history is below the fold.
      */
@@ -410,6 +450,28 @@ private fun Analysis(coachFocusFirst: Boolean = false, perfectLap: Boolean = fal
         video = if (video) ({ Text(VideoSlot) }) else null,
     )
 }
+
+/** The learning coach's cards as Jastrząb's T9 gives them (FBBD-418, FBBD-419). */
+private val PreviewExercise = ExerciseCardsUi(
+    result = ExerciseResultUi(
+        "sim", "s1", "notDone", "Exercise · Not done yet",
+        "Corner 9: 1.3 s off both pedals (before: 1.4 s, aim 0.4 s).",
+        question = "Why the gap?",
+        answers = listOf(
+            "traffic" to "Traffic", "carMoving" to "Car moving", "onPurpose" to "On purpose", "notSure" to "Not sure",
+        ).map { (id, w) -> ExerciseAnswerUi(id, w) },
+        notDone = true,
+    ),
+    pick = ExercisePickUi(
+        "sim", "s2",
+        listOf(
+            ExerciseOptionUi(
+                "s2/brakeToThrottle/c9", "Corner 9 · Brake to throttle", "1.3 s → 0.4 s or less off both pedals",
+            ),
+            ExerciseOptionUi("s2/focus/c3", "Corner 3 · Focus corner", "0.59 s a lap there"),
+        ),
+    ),
+)
 
 @Config(qualifiers = Devices.PhonePortrait)
 class AnalysisLayoutPhonePortraitTest : AnalysisLayoutTest("phone-portrait")

@@ -39,9 +39,12 @@ class CueClipsTest {
     @Test
     fun `numbers over 99 are said as track people say them`() {
         fun keys(text: String) = CueClips.parts(text).map { it.key }
-        assertEquals(listOf("Turn", "3", "brake at", "1", "50", "10", "later"), keys("Turn 3, brake at 150, 10 later"))
-        assertEquals(listOf("brake at", "1", "oh", "5"), keys("brake at 105"))
-        assertEquals(listOf("brake at", "2", "hundred"), keys("brake at 200"))
+        assertEquals(
+            listOf("Turn", "3", "brake", "10", "metres later", "1", "50", "before the turn"),
+            keys("Turn 3, brake 10 metres later, 150 before the turn"),
+        )
+        assertEquals(listOf("1", "oh", "5", "before the turn"), keys("105 before the turn"))
+        assertEquals(listOf("2", "hundred", "before the turn"), keys("200 before the turn"))
         assertEquals(listOf("1", "02", "point", "5"), keys("1 02 point 5"), "lap times keep their padded seconds")
     }
 
@@ -75,7 +78,10 @@ class CueClipsTest {
                 assertTrue(CueClips.covers(Phrases.corner(corner, Advice.CarrySpeed(5, goalKmh = kmh))), "$kmh km/h")
             }
         }
-        assertFalse(CueClips.covers("Turn 3, brake at 1500, 10 later"), "a number beyond the clips stays live")
+        assertFalse(
+            CueClips.covers("Turn 3, brake 10 metres later, 1500 before the turn"),
+            "a number beyond the clips stays live",
+        )
         assertFalse(CueClips.covers("Box this lap"))
         assertFalse(CueClips.covers(""))
     }

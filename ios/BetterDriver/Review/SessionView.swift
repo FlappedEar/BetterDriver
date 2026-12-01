@@ -244,6 +244,8 @@ private struct SummaryTab: View {
             if let ui = screen, !summary.laps.isEmpty {
                 // As Apple Health (UI-307 A, FBBD-421), as Android: Pinned, then Highlights, then the rest.
                 HealthSectionTitle("Pinned")
+                // The learning coach's result and pick, pinned first as on Android (UI-325 A, UI-323 B).
+                ExerciseCardsSection(summary: summary)
                 SummaryFocusCard(ui: ui, lineTotalSeconds: summary.line?.totalSeconds, compare: compare, openLine: openLine)
                 SummaryBestLapCard(ui: ui)
                 // Heart rate under the best lap, only when the session recorded it (UI-107 A, UI-109).

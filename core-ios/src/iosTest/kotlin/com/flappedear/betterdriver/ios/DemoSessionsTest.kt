@@ -89,6 +89,25 @@ class DemoSessionsTest {
         assertEquals(null, focus.latest("jastrzab"))
     }
 
+    /**
+     * The opened session's Summary offers the exercises for the next session, one line each, as on
+     * Android (FBBD-418, UI-323 B, UI-324 B): a pick is kept for the coach, and a skip leaves none.
+     */
+    @Test
+    fun anOpenedSessionOffersExercisesToPickForTheNextSession() {
+        val id = library.addDemo("$DemoAssetsDir/jastrzab.replay", "$DemoAssetsDir/jastrzab.track.json", StartUtcMillis)
+        val reviewed = library.review(id)
+        val pick = assertNotNull(library.exerciseCards(reviewed, id)?.pick, "no exercises after 23 laps of Jastrząb")
+        assertEquals(id, pick.sessionId)
+        assertTrue(pick.options.all { it.title.isNotBlank() && it.line.isNotBlank() })
+        val first = pick.options.first().id
+        assertEquals(first, library.pickExercise(pick, first, id)?.pick?.pickedId)
+        val focus = SessionFocusStore("$base/coach/focus")
+        assertEquals(first, focus.latestExercise("jastrzab")?.exercise?.id)
+        assertTrue(library.pickExercise(pick, null, id)?.pick?.skipped == true)
+        assertEquals(null, focus.latestExercise("jastrzab"))
+    }
+
     @Test
     fun aDeletedSessionLeavesTheList() {
         val id = library.addDemo("$DemoAssetsDir/jastrzab.replay", "$DemoAssetsDir/jastrzab.track.json", StartUtcMillis)

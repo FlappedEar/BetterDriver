@@ -87,12 +87,10 @@ class CueEngineTest {
         val metres = Math.round(shift / 5).toInt() * 5
         val advice = assertIs<Advice.BrakeLater>(cue.advice)
         assertEquals(metres, advice.meters, "true shift $shift m")
-        // The target (FBBD-242): the asked-for brake point, counted to the apex on a track without corners.
-        val corner2 = engine.corners[1]
-        val before = assertNotNull(cue.before)
-        val at = Math.round((corner2.apexAt - before.brakeAt - metres) / 5).toInt() * 5
-        assertEquals(at, advice.at)
-        assertEquals("Turn 2, brake at $at, $metres later", cue.text)
+        // A track without corner starts (FBBD-502): no brake point counted to the apex, the change with its unit.
+        assertNull(advice.at)
+        assertNotNull(cue.before)
+        assertEquals("Turn 2, brake $metres metres later", cue.text)
         // Paces 0 to 2 are the learning laps (timer laps 2 to 4); the cue comes on the next one.
         assertEquals(5, cue.lap)
         val heardBefore = assertOutsideBrakingZones(drive, run.cues, paces, 0)
@@ -147,7 +145,7 @@ class CueEngineTest {
         assertEquals(english.cues.map { it.kind to it.lap }, polish.cues.map { it.kind to it.lap })
         val cue = polish.cues.single { it.kind == CueKind.Corner }
         val advice = assertIs<Advice.BrakeLater>(cue.advice)
-        assertEquals("Dwójka, hamuj na ${advice.at}, ${advice.meters} później", cue.text)
+        assertEquals("Dwójka, hamuj ${advice.meters} metrów później", cue.text)
         // A new best is its time; any other lap its gap to the best (FBBD-504).
         val lapTime = Regex(
             """Najlepsze okrążenie, (\d+, )?\d+, \d|(plus \d+ \w+|równo z najlepszym)(, tracisz w .+)?""",

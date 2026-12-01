@@ -206,6 +206,17 @@ class SessionFocusStore(private val dir: String) {
         return r.copy(exerciseOutcome = outcome.copy(answer = answer)).also(::write)
     }
 
+    /**
+     * Keeps session [sessionId]'s proposals at [trackId] as [exercises] while none was picked or skipped
+     * (FBBD-419: an answer given since drops an explained gap). Returns the record as it now is; null
+     * when there is no record.
+     */
+    fun replaceProposals(trackId: String, sessionId: String, exercises: List<ExerciseProposal>): SessionFocusRecord? {
+        val r = get(trackId, sessionId) ?: return null
+        val open = r.exercisePick == null && r.exercises != exercises
+        return if (open) r.copy(exercises = exercises).also(::write) else r
+    }
+
     private fun write(r: SessionFocusRecord) =
         writeAtomically(fileFor(r.trackId, r.sessionId), json.encodeToString(SessionFocusRecord.serializer(), r))
 

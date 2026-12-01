@@ -128,7 +128,7 @@ fun exerciseProposals(
  * answer to the question after a brake-to-throttle exercise there, when it was "on purpose" or "the car
  * was moving". A later "traffic", "not sure" or no answer brings the corner back.
  */
-private fun explainedGaps(earlier: List<SessionFocusRecord>): Set<String> {
+internal fun explainedGaps(earlier: List<SessionFocusRecord>): Set<String> {
     val latest = HashMap<String, String?>()
     for (r in earlier.sortedWith(compareBy({ it.sessionStartUtcMillis }, { it.sessionId }))) {
         val outcome = r.exerciseOutcome ?: continue

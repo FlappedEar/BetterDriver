@@ -41,7 +41,9 @@ line and returns what to say and when.
 - **Advice** compares the last lap's pass with the target, when it lost at least
   50 ms: braked 8 m or more earlier, "brake N metres later" (multiples of 5, at
   most 20); slower by 3 km/h or more at the apex after braking 8 m or more later,
-  "brake earlier"; otherwise slower at the apex, "carry N more" (at most 10).
+  "brake N metres earlier"; otherwise slower at the apex, "N kilometres an hour faster at the
+  apex" (at most 10). Every number is said with its unit; the brake point ("100 before the
+  turn") only when counted to the corner's start, never to the apex (FBBD-502).
 - **One cue per straight.** The cue for the next corner is spoken once the car is
   30 m past the previous apex, not braking, and only if it will be heard in full,
   after the audio delay setting (0 to 2 s) and 0.3 s of latency, at least 0.3 s

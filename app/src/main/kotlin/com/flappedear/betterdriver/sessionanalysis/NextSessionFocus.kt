@@ -8,10 +8,15 @@ import com.flappedear.betterdriver.coach.CornerPick
 import com.flappedear.betterdriver.coach.SessionFocusStore
 import com.flappedear.betterdriver.coach.Verbosity
 import com.flappedear.betterdriver.coach.coaches
+import com.flappedear.betterdriver.coach.answerExercise as keepAnswer
+import com.flappedear.betterdriver.coach.exerciseCards
 import com.flappedear.betterdriver.coach.focusRecord
 import com.flappedear.betterdriver.coach.keepExerciseOutcome
 import com.flappedear.betterdriver.coach.resultLine
 import com.flappedear.betterdriver.feature.analysis.AnalysisState
+import com.flappedear.betterdriver.feature.analysis.ExerciseCardsUi
+import com.flappedear.betterdriver.feature.analysis.ExercisePickUi
+import com.flappedear.betterdriver.feature.analysis.ExerciseResultUi
 import com.flappedear.betterdriver.recorder.log.DebugLog
 import com.flappedear.betterdriver.sharing.AppDataGate
 import com.flappedear.betterdriver.timing.track.Track
@@ -57,6 +62,64 @@ internal fun keepSessionFocus(
 }
 
 private const val Tag = "SessionFocus"
+
+/**
+ * The learning coach's cards on session [sessionId]'s Summary at [trackId] (FBBD-418, FBBD-419), as the
+ * shared core words them for both apps; null with none, or when the records cannot be read (logged).
+ */
+internal fun readExerciseCards(store: SessionFocusStore, trackId: String, sessionId: String): ExerciseCardsUi? = try {
+    exerciseCards(trackId, store.history(trackId), sessionId)
+} catch (e: IOException) {
+    DebugLog.w(Tag, "exercise cards of $sessionId not read", e)
+    null
+}
+
+/**
+ * Keeps the exercise [id] picked on [pick]'s card for the next session at its track, or a skip when
+ * null (UI-323 B), then the cards of session [sessionId] as they now read. Not written during a restore.
+ */
+internal fun pickExercise(
+    store: SessionFocusStore,
+    pick: ExercisePickUi,
+    id: String?,
+    sessionId: String,
+    atUtcMillis: Long,
+): ExerciseCardsUi? {
+    try {
+        AppDataGate.writeIfCurrent(AppDataGate.epoch) {
+            store.pickExercise(pick.trackId, pick.sessionId, id, atUtcMillis)
+            DebugLog.i(Tag, "exercise.pick session=${pick.sessionId} exercise=${id ?: "skip"}")
+        }
+    } catch (e: IOException) {
+        DebugLog.w(Tag, "exercise pick of ${pick.sessionId} not saved", e)
+    }
+    return readExerciseCards(store, pick.trackId, sessionId)
+}
+
+/**
+ * Keeps [answer] to [result]'s optional question, or none when null (UI-326 A): it only changes what
+ * is proposed next. Returns the cards of session [sessionId] as they now read.
+ */
+internal fun answerExercise(
+    store: SessionFocusStore,
+    result: ExerciseResultUi,
+    answer: String?,
+    sessionId: String,
+): ExerciseCardsUi? {
+    try {
+        AppDataGate.writeIfCurrent(AppDataGate.epoch) {
+            keepAnswer(store, result.trackId, result.sourceSessionId, sessionId, answer)
+            DebugLog.i(Tag, "exercise.answer session=${result.sourceSessionId} answer=${answer ?: "-"}")
+        }
+    } catch (e: IOException) {
+        DebugLog.w(Tag, "exercise answer of ${result.sourceSessionId} not saved", e)
+    }
+    return readExerciseCards(store, result.trackId, sessionId)
+}
+
+/** [this] with the learning coach's [cards] pinned on the Summary (FBBD-418, FBBD-419). */
+internal fun AnalysisState.withExercise(cards: ExerciseCardsUi?): AnalysisState =
+    if (this is AnalysisState.Ready) AnalysisState.Ready(ui.copy(exercise = cards)) else this
 
 /**
  * [this] saying whether the spoken coach will work on the next-session focus first (FBBD-20): only
