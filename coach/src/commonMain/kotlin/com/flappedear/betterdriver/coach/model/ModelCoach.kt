@@ -128,19 +128,7 @@ class ModelCoach(
         val decided = state.layout?.takeIf { state.status == LayoutStatus.Decided }
         val model = lap
         val gone = decided == null || decided != model?.layout || state.changed
-        if (model != null && gone) {
-            lap = null
-            // Off the venue on the layout still decided (a reset, a tow, the pits; FBBD-525): the open
-            // task goes, but the passes driven so far stay for when he is back on the same layout.
-            val off = decided == null && !state.changed && state.status == LayoutStatus.Off &&
-                state.layout == model.layout
-            if (off) {
-                away = Away(model.layout, state.epoch)
-                pause(tMicros)
-            } else {
-                restart(tMicros, if (decided == null) "layout_lost" else "layout_changed")
-            }
-        }
+        if (model != null && gone) leave(model, decided, state, tMicros)
         if (lap == null && decided != null) {
             val was = away
             away = null
@@ -154,6 +142,23 @@ class ModelCoach(
                 "layout=${decided.text()} geom=$geometry complexes=${made?.complexes?.size ?: 0} " +
                     "lap_m=${made?.lengthMeters?.toLong() ?: 0} mode=${if (speak) "speak" else "observe"}",
             )
+        }
+    }
+
+    /**
+     * The layout of [model] is no longer the one driven. Off the venue on the layout still decided
+     * (a reset, a tow, the pits; FBBD-525) the open task goes, but the passes driven so far stay for
+     * when he is back on the same layout; any other change starts again.
+     */
+    private fun leave(model: ModelLap, decided: VenueLayout?, state: LayoutState, tMicros: Long) {
+        lap = null
+        val off = decided == null && !state.changed && state.status == LayoutStatus.Off &&
+            state.layout == model.layout
+        if (off) {
+            away = Away(model.layout, state.epoch)
+            pause(tMicros)
+        } else {
+            restart(tMicros, if (decided == null) "layout_lost" else "layout_changed")
         }
     }
 

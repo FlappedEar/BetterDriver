@@ -927,11 +927,7 @@ class CueEngine(
         if (!inPits) planPending = false
         val flying = !inPits && !outLap
         praises.onLapDone(!flying, cooled)
-        if (timed) {
-            onTimedLap(lap, now, say = flying, lostIn = lostIn)
-            // The best lap's trace, to measure the next laps' corners against (FBBD-527).
-            if (bestLapMicros == lap.timeMicros && !lap.gnssGap && traced != null) bestTraced = traced
-        }
+        if (timed) onTimedLap(lap, now, say = flying, lostIn = lostIn, traced = traced)
         refocus = refocusAfter(lap.number, timed && flying && !cooled)
         cursor = book?.map?.cursor()
         meters = book?.map?.meters(laps.timer.lapNumber).orEmpty()
@@ -1005,24 +1001,25 @@ class CueEngine(
     }
 
     /** The best lap's passes on [b]'s corners, by corner number; null before a best lap with a trace. */
-    private fun bestLapPasses(b: CornerBook): Map<Int, CornerPass>? {
-        val traced = bestTraced ?: return null
-        val cached = bestPassesOn
-        if (cached != null && cached.first === b && cached.second == traced.lap.number) return cached.third
-        val passes = b.map.passes(traced.trace, traced.lap.number).associateBy { it.corner }
-        bestPassesOn = Triple(b, traced.lap.number, passes)
-        return passes
+    private fun bestLapPasses(b: CornerBook): Map<Int, CornerPass>? = bestTraced?.let { traced ->
+        bestPassesOn?.takeIf { it.first === b && it.second == traced.lap.number }?.third
+            ?: b.map.passes(traced.trace, traced.lap.number).associateBy { it.corner }
+                .also { bestPassesOn = Triple(b, traced.lap.number, it) }
     }
 
     /**
      * A timed lap is done; its time is said if [say] (not after an in-lap). A new best is said as its
      * time; any other lap as its gap to the best and the corner it lost most in, [lostIn] (FBBD-504).
      */
-    private fun onTimedLap(lap: Lap, now: Long, say: Boolean, lostIn: Corner?) {
+    private fun onTimedLap(lap: Lap, now: Long, say: Boolean, lostIn: Corner?, traced: TracedLap?) {
         timedLaps++
         val best = bestLapMicros
         val isBest = !lap.gnssGap && (best == null || lap.timeMicros < best)
-        if (isBest) bestLapMicros = lap.timeMicros
+        if (isBest) {
+            bestLapMicros = lap.timeMicros
+            // The best lap's trace, to measure the next laps' corners against (FBBD-527).
+            bestTraced = traced
+        }
         val behind = best?.let { lap.timeMicros - it }?.takeIf { !isBest && it >= 0 }
         if (say && settings.verbosity >= Verbosity.LapTimes) {
             pendingLap =
