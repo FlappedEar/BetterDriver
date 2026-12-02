@@ -15,6 +15,7 @@ The full notes of every release are on
 
 ## 1.39.0
 
+- Map tab: a card under a corner's to-do shows why its exit was slow, step by step, and where the loss starts.
 - Coach: a lap out of the pit lane gets no lap time, no "losing in Turn 1" and no cue result for its first slow corners; it starts a new stint for "best yet".
 
 ## 1.38.0
