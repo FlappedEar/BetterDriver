@@ -13,6 +13,10 @@ The full notes of every release are on
   **Video** tab in a session; the iPad laid out as an Android tablet, without **Drive**.
   See [iPhone and iPad](ios.md).
 
+## 1.39.1
+
+- Coach: after a slower lap, the coach names the corner where the time went only when it explains at least half the gap, measured against the best lap; a lap that lost time in a spin or a slow corner says the gap alone.
+
 ## 1.39.0
 
 - Map tab: a card under a corner's to-do shows why its exit was slow, step by step, and where the loss starts.
