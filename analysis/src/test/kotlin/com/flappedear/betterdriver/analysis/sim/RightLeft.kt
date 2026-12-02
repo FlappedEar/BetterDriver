@@ -1,5 +1,7 @@
 @file:Suppress("MagicNumber") // A made-up right-left and the drivers who drive it.
 
+// JVM tests only: the searches on this fixture take minutes on the iOS simulator's debug build of the core.
+
 package com.flappedear.betterdriver.analysis.sim
 
 import kotlin.math.PI

@@ -1,5 +1,7 @@
 @file:Suppress("MagicNumber") // A made-up venue and the drivers on it.
 
+// JVM tests only: the searches on this fixture take minutes on the iOS simulator's debug build of the core.
+
 package com.flappedear.betterdriver.coach.model
 
 import com.flappedear.betterdriver.analysis.sim.CarLimits
