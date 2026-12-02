@@ -70,7 +70,7 @@ final class IPadLayoutTests: XCTestCase {
         // tree with a frame outside the window, where asking isHittable fails the test ("Failed to
         // determine hittability ... Activation point invalid", FBBD-406's iOS runs): onScreen reads the
         // frame first and asks isHittable only of a row inside the window.
-        XCTAssertTrue(waitUntil(15) { !self.onScreen(next) }, "the list is still beside the session")
+        XCTAssertTrue(waitUntil(15) { self.offScreen(next) }, "the list is still beside the session")
         XCTAssertTrue(gg.exists, "the session closed with the list")
         XCTAssertLessThan(toggle.frame.minX, besideX - 200, "the session did not take the list's width")
         keep("Session without the list, \(name)")
@@ -78,11 +78,15 @@ final class IPadLayoutTests: XCTestCase {
         XCTAssertTrue(waitUntil(15) { self.onScreen(next) }, "the list did not come back")
         XCTAssertFalse(app.buttons["Drive"].exists, "a Drive tab on the iPad")
         // Android's row: time and track, then the laps and the rest from the shared core.
+        // Read from snapshots: the row is drawn again when its facts land, and a property read of an
+        // element that is briefly out of the tree fails the test.
         let row = rows.element(boundBy: 0)
-        let detailed = NSPredicate(format: "label CONTAINS ' laps'")
-        expectation(for: detailed, evaluatedWith: row)
-        waitForExpectations(timeout: 60)
-        XCTAssertTrue(row.label.localizedCaseInsensitiveContains("silesia"), "no track in the row: \(row.label)")
+        var read = ""
+        XCTAssertTrue(waitUntil(60) {
+            read = self.label(of: row) ?? ""
+            return read.contains(" laps")
+        }, "no laps in the row: \(read)")
+        XCTAssertTrue(read.localizedCaseInsensitiveContains("silesia"), "no track in the row: \(read)")
         XCTAssertTrue(app.buttons["sessionActions"].firstMatch.exists, "no ⋮ on the rows")
         keep("Sessions beside the session, \(name)")
         rows.element(boundBy: 1).tap()
@@ -109,15 +113,35 @@ final class IPadLayoutTests: XCTestCase {
         if top.waitForExistence(timeout: 5) { top.tap() }
     }
 
-    /// [element] is there to tap: in the tree, its centre inside the window, and hittable. isHittable is
-    /// asked last, as it fails the test instead of answering false for a frame outside the window.
+    /// [element] is there to tap: in the tree, its centre inside the window, and hittable. Its frame is
+    /// read from one snapshot, which answers nil when the element is gone: asking exists and then frame
+    /// failed the test ("Failed to get matching snapshot: No matches found for ... sessionRow", FBBD-528)
+    /// when the hidden list's rows left the tree between the two questions. isHittable is asked last,
+    /// only of a row inside the window, as it fails the test instead of answering false for a frame
+    /// outside the window.
     private func onScreen(_ element: XCUIElement) -> Bool {
-        guard element.exists else { return false }
-        let frame = element.frame
+        guard let frame = frame(of: element) else { return false }
         guard !frame.isEmpty, app.windows.firstMatch.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) else {
             return false
         }
         return element.isHittable
+    }
+
+    /// Gone: out of the tree, or its centre outside the window. Only from snapshots, never isHittable,
+    /// as the column slides away while this is asked.
+    private func offScreen(_ element: XCUIElement) -> Bool {
+        guard let frame = frame(of: element), !frame.isEmpty else { return true }
+        return !app.windows.firstMatch.frame.contains(CGPoint(x: frame.midX, y: frame.midY))
+    }
+
+    /// [element]'s frame from one snapshot; nil when it is not in the tree. Never fails the test.
+    private func frame(of element: XCUIElement) -> CGRect? {
+        (try? element.snapshot())?.frame
+    }
+
+    /// [element]'s label from one snapshot; nil when it is not in the tree. Never fails the test.
+    private func label(of element: XCUIElement) -> String? {
+        (try? element.snapshot())?.label
     }
 
     /// Polls [condition] every half second until it holds or [seconds] pass.

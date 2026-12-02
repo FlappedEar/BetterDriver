@@ -100,6 +100,11 @@ data class PlanCorner(
     /** Where the corner itself starts and ends inside the window (FBBD-518); null in a plan saved before it. */
     val cornerStartMeters: Double? = null,
     val cornerEndMeters: Double? = null,
+    /**
+     * The session's typical pass through the window (FBBD-518, UI-333 A): the median of its laps at
+     * pace; null in a plan saved before it, or in a day plan, whose reference is already typical.
+     */
+    val typical: PlanPass? = null,
 ) {
     /**
      * The pass driven twice the coach aims at (FBBD-177, F4): the [target] where it is ahead of the
@@ -339,6 +344,7 @@ fun linePlan(
                 confirming = c.confirming?.let(::pass),
                 cornerStartMeters = c.cornerStartMeters,
                 cornerEndMeters = c.cornerEndMeters,
+                typical = c.typical?.let(::pass),
             )
         },
         gearbox = line.gearbox,

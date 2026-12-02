@@ -12,6 +12,8 @@ import com.flappedear.betterdriver.analysis.line.PlanMark
 import com.flappedear.betterdriver.analysis.line.PlanPass
 import com.flappedear.betterdriver.analysis.line.PlanPoint
 import com.flappedear.betterdriver.analysis.line.exitChain
+import com.flappedear.betterdriver.analysis.line.typicalChain
+import com.flappedear.betterdriver.feature.analysis.chainUi
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.test.Test
@@ -182,6 +184,42 @@ class ExitChainTest {
         val chain = assertNotNull(exitChain(c))
         // The straight is read up to 250 m, not at the slow points after it.
         assertTrue(chain.step(ChainLink.Straight)!!.kmh!! > -15.0, "${chain.step(ChainLink.Straight)}")
+    }
+
+    @Test
+    fun `the typical lap is read against the target and a typical lap as quick gives no chain`() {
+        val best = Pass().plan()
+        val c = corner(Pass(), Pass(), gain = 0.0)
+        val typical = Pass(throttle = 135.0).plan()
+        val chain = assertNotNull(typicalChain(c.copy(typical = typical, confirming = Pass(throttle = 112.0).plan())))
+        // Nothing to find on the best lap: the typical lap is read against the pass driven twice.
+        assertEquals(ChainLink.Throttle, chain.origin)
+        assertEquals(23.0, chain.step(ChainLink.Throttle)!!.meters!!, 0.5)
+        assertEquals(typical.seconds - Pass(throttle = 112.0).plan().seconds, chain.gainSeconds, 1e-9)
+        assertTrue(chain.speeds.yours.size > 100 && chain.speeds.target.size > 100)
+        assertEquals(200.0, chain.speeds.cornerEndMeters!!, 0.5)
+        assertNull(typicalChain(c))
+        assertNull(typicalChain(c.copy(typical = best)))
+    }
+
+    @Test
+    fun `the card says each step in numbers and where the time starts`() {
+        val ui = chainUi(assertNotNull(exitChain(corner(Pass(brake = 15.0, apexKmh = 56.0), Pass()))))
+        val steps = ui.steps.associate { it.title to it }
+        assertEquals("15 m earlier", steps.getValue("Brake").value)
+        assertEquals(ChainRole.Origin, steps.getValue("Brake").role)
+        assertEquals("4.0 km/h slower · same place", steps.getValue("Slowest point").value)
+        assertEquals("as target", steps.getValue("Throttle").value)
+        assertEquals(ChainRole.Follows, steps.getValue("Corner exit").role)
+        assertNull(ui.note)
+        assertEquals(listOf("Braking in", "Exit", "Straight"), ui.stretches.map { it.title })
+
+        val pedals = chainUi(assertNotNull(exitChain(corner(Pass(throttle = 105.0, pull = 0.22), Pass()))))
+        assertTrue(pedals.steps.single { it.title == "Throttle" }.value.startsWith("10 m earlier · full"))
+        assertTrue(pedals.note!!.contains("not the pedals"))
+
+        val gear = chainUi(assertNotNull(exitChain(corner(Pass(pull = 0.22, gear = 3), Pass(gear = 2)))))
+        assertEquals("3rd, target 2nd", gear.steps.single { it.title == "Gear" }.value)
     }
 
     private companion object {

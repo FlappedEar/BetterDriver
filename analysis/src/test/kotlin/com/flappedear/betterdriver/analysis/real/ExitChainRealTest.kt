@@ -14,6 +14,7 @@ import com.flappedear.betterdriver.analysis.line.dayPlan
 import com.flappedear.betterdriver.analysis.line.exitChains
 import com.flappedear.betterdriver.analysis.line.linePlan
 import com.flappedear.betterdriver.analysis.recorded.telemetrySessionOf
+import com.flappedear.betterdriver.feature.analysis.lineUi
 import com.flappedear.betterdriver.recorder.store.SessionStore
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -57,6 +58,32 @@ class ExitChainRealTest {
         val chains = exitChains(plan)
         assertEquals(listOf("Corner 11", "Corner 1"), chains.map { it.name })
         chains.forEach { assertEquals(ChainLink.Apex, it.origin, it.name) }
+    }
+
+    @Test
+    fun `the session's typical lap shows the chain in the Map tab's corner cards`() {
+        val all = sessions()
+        val own = all.single { it.label == "1606" }
+        val analysis = analyzeSession(own.session)
+        val line = assertNotNull(analyzeLine(analysis, own.session, all.filter { it.label != "1606" }))
+        val plan = linePlan(line, assertNotNull(analysis.axis).origin, track.id, "s1606", 0L, null)
+        val ui = assertNotNull(lineUi(plan, "s1606"))
+        val chains = ui.corners.filter { it.chain != null }.associate { it.tag to it.chain!! }
+        assertTrue(chains.size >= 6, "${chains.keys}")
+        // T8: the throttle no later and still slower out, so the card says it is not the pedals.
+        val t8 = assertNotNull(chains["T8"])
+        assertEquals(ChainRole.Origin, t8.steps.single { it.title == "Corner exit" }.role)
+        assertTrue(t8.note!!.contains("not the pedals"))
+        // T2: slower and later at the slowest point, so later on the throttle and slower out.
+        val t2 = assertNotNull(chains["T2"])
+        assertEquals(ChainRole.Origin, t2.steps.single { it.title == "Slowest point" }.role)
+        assertEquals("21 m later", t2.steps.single { it.title == "Throttle" }.value)
+        assertEquals(ChainRole.Follows, t2.steps.single { it.title == "Throttle" }.role)
+        // Both speeds for the chart, and stretches only where they add up to the corner's time.
+        chains.values.forEach { ch ->
+            assertTrue(ch.speeds.yours.size > 10 && ch.speeds.target.size > 10)
+            if (ch.stretches.isNotEmpty()) assertEquals(ch.gainSeconds, ch.stretches.sumOf { it.seconds }, 0.01)
+        }
     }
 
     @Test

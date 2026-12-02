@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.roborazzi)
 }
 
 android {
@@ -52,4 +53,14 @@ dependencies {
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
     testImplementation(libs.compose.ui.test.junit4)
+}
+
+// Screenshot goldens (FBBD-62, FBBD-518), recorded in CI by screenshots.yml and verified by ci.yml.
+roborazzi {
+    outputDir.set(file("src/test/screenshots"))
+}
+
+// The debug and release unit tests share that folder: run them one after the other, as feature-track does.
+tasks.matching { it.name == "testReleaseUnitTest" }.configureEach {
+    mustRunAfter(tasks.matching { it.name == "testDebugUnitTest" || it.name == "finalizeTestRoborazziDebug" })
 }

@@ -13,6 +13,7 @@ import com.flappedear.betterdriver.analysis.line.PlanGear
 import com.flappedear.betterdriver.analysis.line.PlanPass
 import com.flappedear.betterdriver.analysis.line.PlanPoint
 import com.flappedear.betterdriver.analysis.line.perfectLapScene
+import com.flappedear.betterdriver.analysis.line.typicalChain
 import com.flappedear.betterdriver.analysis.optimal.PedalState
 import com.flappedear.betterdriver.format.fixed
 import com.flappedear.betterdriver.format.formatLapTime
@@ -55,6 +56,8 @@ data class LineCornerUi(
     val beyond: BeyondUi? = null,
     /** A lower gear at the slowest point (FBBD-326); null without one. */
     val gear: GearUi? = null,
+    /** Why the typical lap's exit was slow (FBBD-518, UI-330 A); null without time to find there. */
+    val chain: ChainUi? = null,
 )
 
 /**
@@ -146,6 +149,7 @@ fun lineUi(plan: LinePlan, sessionId: String): LineUi? {
                 wheel = wheelTrace(c, ::dots),
                 beyond = c.brakeRoom?.let(::beyondUi),
                 gear = c.gear?.let(::gearUi),
+                chain = typicalChain(c)?.let { chainUi(it) },
             )
         },
         scene = perfectLapScene(plan),
