@@ -824,12 +824,14 @@ class CueEngine(
     /**
      * Why the coach says nothing about corners now (FBBD-202): [CoachEvents.PIT_LANE] after a lap that
      * ended in the pit lane, [CoachEvents.COOLING_DOWN] once the car lifted off to cool down,
+     * [CoachEvents.OUT_LAP] leaving the pits before a corner at race pace (FBBD-520),
      * [CoachEvents.WET_TRACK] while the track is [wet] (FBBD-403); else null.
      */
     val quietReason: String?
         get() = when {
             inLap.inPitLane -> CoachEvents.PIT_LANE
             inLap.cruising -> CoachEvents.COOLING_DOWN
+            inLap.leavingPits -> CoachEvents.OUT_LAP
             wet -> CoachEvents.WET_TRACK
             else -> null
         }

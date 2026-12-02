@@ -73,12 +73,18 @@ object CoachEvents {
 
     /**
      * The coach went quiet for the rest of a lap (FBBD-202): text "lap=<n> reason=<[COOLING_DOWN] or
-     * [PIT_LANE] or [WET_TRACK]>". So a log shows which laps it took as cool-down, not only that it
+     * [PIT_LANE] or [OUT_LAP] or [WET_TRACK]>". So a log shows which laps it took as cool-down, not only that it
      * said nothing (FBBD-244).
      */
     const val QUIET = "coach_quiet"
     const val COOLING_DOWN = "cooling_down"
     const val PIT_LANE = "pit_lane"
+
+    /**
+     * On a lap out of the pit lane, before a corner at race pace (FBBD-520): nothing is coached from or
+     * measured on its passes, and its time is not said.
+     */
+    const val OUT_LAP = "out_lap"
 
     /** The weather says the track is damp or wet (FBBD-403): no corner cues from the dry reference. */
     const val WET_TRACK = "wet_track"
