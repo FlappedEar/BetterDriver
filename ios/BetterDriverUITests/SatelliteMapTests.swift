@@ -129,12 +129,19 @@ final class SatelliteMapTests: XCTestCase {
         let item = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label == %@ OR label == %@", name, "✓ \(name)")).firstMatch
         let picked = NSPredicate(format: "label == %@", "Map: \(name)")
+        let hittable = NSPredicate(format: "exists == true AND isHittable == true")
         for attempt in 0..<2 {
-            // A tap at the button's point, again while the menu is not up: as the session More menu's
-            // tests, the menu can close while it opens.
-            for _ in 0..<4 where !(item.exists && item.isHittable) {
+            // A tap at the button's point, again only while the menu is not up: as the session More
+            // menu's tests, the menu can close while it opens. Once the item is in the tree the menu is
+            // up, and the item is waited for until it can be tapped: tapping the picker again while the
+            // menu still opened closed it, so four taps left it shut ("no Map in the map menu",
+            // FBBD-528, iPhone 2 on 1 and 2 Dec).
+            for _ in 0..<4 where !item.exists {
                 picker.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
                 _ = item.waitForExistence(timeout: 5)
+            }
+            if item.exists {
+                _ = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: hittable, object: item)], timeout: 10)
             }
             XCTAssertTrue(item.exists, "no \(name) in the map menu")
             if attempt == 0 { keep("Track editor, map menu") }

@@ -125,7 +125,56 @@ struct LineCorner: Identifiable, Hashable {
     let roadLeft: [MapDot]
     let roadRight: [MapDot]
     let anchor: MapDot?
+    /// Why the typical lap's exit was slow (FBBD-518); nil without time to find there.
+    let chain: LineChain?
     var id: String { tag }
+}
+
+/// What a step is in the chain (ChainRole): where the time starts to go, what follows, or as the target.
+enum ChainStepRole { case origin, follows, same }
+
+/// One step of the chain, as Android's corner card says it (ChainUi, UI-331 A).
+struct LineChainStep: Hashable {
+    let title: String
+    let value: String
+    let role: ChainStepRole
+}
+
+/// Time lost over one stretch of the corner, positive lost.
+struct LineChainStretch: Hashable {
+    let title: String
+    let seconds: Double
+}
+
+/// One speed of the chart: metres along the corner, km/h.
+struct LineChainSpeed: Hashable {
+    let meters: Double
+    let kmh: Double
+}
+
+/// A letter under the chart where the target brakes (B), is slowest (A), is back on the throttle (T), and the corner ends (E).
+struct LineChainMark: Hashable {
+    let letter: String
+    let meters: Double
+}
+
+/// Why a corner's exit was slow (FBBD-518): the typical lap's chain, both speeds (UI-332 B), the time per stretch.
+struct LineChain: Hashable {
+    let title: String
+    let subtitle: String
+    let key: String
+    let chartKey: String
+    let gain: String
+    let steps: [LineChainStep]
+    let note: String?
+    let stretches: [LineChainStretch]
+    let yours: [LineChainSpeed]
+    let target: [LineChainSpeed]
+    let marks: [LineChainMark]
+    /// Where your speed falls behind for good, metres along; nil when the exit is not slower.
+    let behind: Double?
+    /// The chart's length, metres.
+    let meters: Double
 }
 
 /// "Where to find time": the best lap against the target through each corner.
@@ -364,7 +413,38 @@ enum ReviewBridge {
             target: c.target.map(dot),
             roadLeft: c.roadLeft.map(dot),
             roadRight: c.roadRight.map(dot),
-            anchor: c.anchor.map(dot)
+            anchor: c.anchor.map(dot),
+            chain: c.chain.map(chain)
+        )
+    }
+
+    private static func chain(_ c: ChainUi) -> LineChain {
+        let s = c.speeds
+        func role(_ r: ChainRole) -> ChainStepRole {
+            if r == ChainRole.origin { return .origin }
+            if r == ChainRole.follows { return .follows }
+            return .same
+        }
+        func speeds(_ list: [ChainSpeed]) -> [LineChainSpeed] {
+            list.map { LineChainSpeed(meters: $0.meters, kmh: $0.kmh) }
+        }
+        let marks: [(String, KotlinDouble?)] = [
+            ("B", s.brakeMeters), ("A", s.apexMeters), ("T", s.throttleMeters), ("E", s.cornerEndMeters),
+        ]
+        return LineChain(
+            title: ChainUi.companion.Title,
+            subtitle: ChainUi.companion.Subtitle,
+            key: ChainUi.companion.Key,
+            chartKey: ChainUi.companion.ChartKey,
+            gain: twoDecimals(c.gainSeconds),
+            steps: c.steps.map { LineChainStep(title: $0.title, value: $0.value, role: role($0.role)) },
+            note: c.note,
+            stretches: c.stretches.map { LineChainStretch(title: $0.title, seconds: $0.seconds) },
+            yours: speeds(s.yours),
+            target: speeds(s.target),
+            marks: marks.compactMap { m in m.1.map { LineChainMark(letter: m.0, meters: $0.doubleValue) } },
+            behind: s.behindMeters?.doubleValue,
+            meters: s.meters
         )
     }
 

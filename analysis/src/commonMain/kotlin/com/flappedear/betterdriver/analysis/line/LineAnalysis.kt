@@ -192,6 +192,11 @@ data class CornerLine(
     /** Where the corner itself starts and ends inside the window (FBBD-518). */
     val cornerStartMeters: Double? = null,
     val cornerEndMeters: Double? = null,
+    /**
+     * The analysed session's typical pass (FBBD-518, UI-333 A): the median of its laps at pace
+     * ([PushLapShare] of its fastest) through the window; null when it was not read.
+     */
+    val typical: LinePass? = null,
 )
 
 /** A session's fastest lap against the target pass through each corner of every lap at the track. */
@@ -235,7 +240,10 @@ fun analyzeLine(
     val windows = cornerWindows(segments.segments, axis)
     if (windows.isEmpty()) return null
     val reader = LineReader(analysis, axis, segments.revision, windows)
-    val own = reader.read(LineSession(session, analysis.laps, ""), referenceNumber) ?: return null
+    // With its laps at pace, for the typical pass through each corner (FBBD-518).
+    val pace = analysis.laps.timedLaps.firstOrNull { it.number == referenceNumber }?.durationSeconds
+        ?.let { it * PushLapShare }
+    val own = reader.read(LineSession(session, analysis.laps, ""), referenceNumber, pace) ?: return null
     val read = mutableListOf(own)
     for (other in others) reader.read(other, null)?.let { read += it }
     return lineOf(reader, read, thresholds)
@@ -266,6 +274,7 @@ internal fun lineOf(reader: LineReader, read: List<SessionLines>, thresholds: Li
             cornerGear(gearbox, refPass.minimumSpeedKmh, refPass.apexRpm, read.flatMap { it.apexes[k] }),
             w.corner.startProgressMeters,
             w.corner.endProgressMeters,
+            own.pace?.median?.getOrNull(k),
         )
     }
     return LineAnalysis(reference.number, reference.lapSeconds, corners, read.sumOf { it.laps }, read.size, gearbox)

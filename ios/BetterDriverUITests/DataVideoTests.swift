@@ -209,11 +209,13 @@ final class DataVideoTests: XCTestCase {
         let sought = seconds(clock.label, part: 0)
         XCTAssertLessThanOrEqual(abs(Double(sought) - wanted), 1.5, "the video went back after the seek: \(clock.label)")
 
-        // Plays on from there.
+        // Plays on from there: the clock passes the seek within a while, then Pause stops it. A fixed
+        // two seconds was not enough on GitHub's runners, where the player took longer to start from an
+        // exact seek (run 46856343770: "did not play on from the seek: 0:06 / 0:10", FBBD-528).
         play.tap()
-        sleep(2)
+        let playedOn = waitFor(timeout: 20) { self.seconds(clock.label, part: 0) > sought }
         play.tap()
-        XCTAssertGreaterThan(seconds(clock.label, part: 0), sought, "it did not play on from the seek: \(clock.label)")
+        XCTAssertTrue(playedOn, "it did not play on from the seek: \(clock.label)")
 
         // Close is clear of the transport (it sat on AirPlay in AVKit's controls on a Mac).
         let close = app.buttons["dataVideoClose"].firstMatch
