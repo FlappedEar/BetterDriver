@@ -349,54 +349,7 @@ private fun previewLineCorner(k: Int, tag: String, gain: Double, todo: List<Stri
     )
 }
 
-/** Where to find time in the made-up session (FBBD-306). */
-internal val PreviewLine = LineUi(
-    bestLapNumber = 2,
-    bestLapSeconds = 112.41,
-    totalGainSeconds = 0.42,
-    laps = 14,
-    sessions = 3,
-    corners = listOf(
-        previewLineCorner(
-            0, "T1", 0.11,
-            listOf("Brake 5 m earlier", "Apex 2 m tighter", "Carry 2 km/h more through the slowest point"),
-        ),
-        previewLineCorner(1, "T2–3", 0.0, listOf("Your best lap is as quick as your target here.")),
-        previewLineCorner(2, "T4", 0.31, listOf("Apex 8 m later", "Back on the throttle 5 m earlier"))
-            .copy(chain = PreviewChain),
-        previewLineCorner(3, "T5", 0.0, listOf("Your best lap is as quick as your target here.")),
-    ),
-)
-
-/**
- * Why the exit was slow (FBBD-518) through T2 of Arek's Jastrząb session of 29 Aug 2026 at 16:06:
- * his typical lap against his target, as the analysis gave it, the speeds every 4 m (speeds only,
- * no place). For the layout tests and previews of the corner card (UI-330 A, UI-331 A, UI-332 B).
- */
-internal val PreviewChain = ChainUi(
-    gainSeconds = 0.057,
-    steps = listOf(
-    ChainStepUi("Brake", "9 m later", ChainRole.Same),
-    ChainStepUi("Slowest point", "3.6 km/h slower · 17 m later", ChainRole.Origin),
-    ChainStepUi("Throttle", "21 m later", ChainRole.Follows),
-    ChainStepUi("Corner exit", "4.1 km/h slower", ChainRole.Follows),
-    ),
-    note = null,
-    stretches = listOf(
-    ChainStretchUi("Braking in", -0.074),
-    ChainStretchUi("Exit", 0.131),
-    ),
-    speeds = ChainSpeeds(
-    yours = previewSpeeds(PreviewChainMeters, PreviewChainYours),
-    target = previewSpeeds(PreviewChainMeters, PreviewChainTarget),
-    brakeMeters = 65.6,
-    apexMeters = 136.0,
-    throttleMeters = 128.5,
-    cornerEndMeters = 168.0,
-    behindMeters = 142.0,
-    ),
-)
-
+// Declared before PreviewChain and PreviewLine: top-level values start in file order.
 private fun previewSpeeds(meters: DoubleArray, kmh: DoubleArray) =
     meters.indices.map { ChainSpeed(meters[it], kmh[it]) }
 
@@ -416,6 +369,54 @@ private val PreviewChainTarget = doubleArrayOf(
     101.5, 102.8, 103.9, 105.2, 106.5, 107.5, 108.6, 109.5, 110.4, 111.6, 112.6, 113.4, 114.4, 115.1,
     115.9, 116.5, 117.5, 117.7, 117.1, 116.0, 113.8, 111.8, 109.3, 106.7, 103.9, 100.8, 97.1, 93.8, 90.9,
     86.8, 82.5, 79.5, 77.8, 76.2, 75.4, 75.8, 76.3, 76.6, 76.7, 77.0, 77.7, 78.4, 78.7,
+)
+
+/**
+ * Why the exit was slow (FBBD-518) through T2 of Arek's Jastrząb session of 29 Aug 2026 at 16:06:
+ * his typical lap against his target, as the analysis gave it, the speeds every 4 m (speeds only,
+ * no place). For the layout tests and previews of the corner card (UI-330 A, UI-331 A, UI-332 B).
+ */
+internal val PreviewChain = ChainUi(
+    gainSeconds = 0.057,
+    steps = listOf(
+        ChainStepUi("Brake", "9 m later", ChainRole.Same),
+        ChainStepUi("Slowest point", "3.6 km/h slower · 17 m later", ChainRole.Origin),
+        ChainStepUi("Throttle", "21 m later", ChainRole.Follows),
+        ChainStepUi("Corner exit", "4.1 km/h slower", ChainRole.Follows),
+    ),
+    note = null,
+    stretches = listOf(
+        ChainStretchUi("Braking in", -0.074),
+        ChainStretchUi("Exit", 0.131),
+    ),
+    speeds = ChainSpeeds(
+        yours = previewSpeeds(PreviewChainMeters, PreviewChainYours),
+        target = previewSpeeds(PreviewChainMeters, PreviewChainTarget),
+        brakeMeters = 65.6,
+        apexMeters = 136.0,
+        throttleMeters = 128.5,
+        cornerEndMeters = 168.0,
+        behindMeters = 142.0,
+    ),
+)
+
+/** Where to find time in the made-up session (FBBD-306). */
+internal val PreviewLine = LineUi(
+    bestLapNumber = 2,
+    bestLapSeconds = 112.41,
+    totalGainSeconds = 0.42,
+    laps = 14,
+    sessions = 3,
+    corners = listOf(
+        previewLineCorner(
+            0, "T1", 0.11,
+            listOf("Brake 5 m earlier", "Apex 2 m tighter", "Carry 2 km/h more through the slowest point"),
+        ),
+        previewLineCorner(1, "T2–3", 0.0, listOf("Your best lap is as quick as your target here.")),
+        previewLineCorner(2, "T4", 0.31, listOf("Apex 8 m later", "Back on the throttle 5 m earlier"))
+            .copy(chain = PreviewChain),
+        previewLineCorner(3, "T5", 0.0, listOf("Your best lap is as quick as your target here.")),
+    ),
 )
 
 /**
