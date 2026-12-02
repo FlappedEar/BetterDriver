@@ -75,7 +75,7 @@ class VenueMatcherNoiseTest {
         var runs = 0
         for ((lap, graph) in drives) {
             val truth = drive(graph, lap + lap + lap + lap.take(1), startAlong = 30.0)
-            val expected = Layout.of(lap)
+            val expected = VenueLayout.of(lap)
             for (seed in 1L..25L) {
                 val states = run(graph, fixes(graph, truth, sigma = 1.5, seed = seed))
                 wrong += states.count { it.status == LayoutStatus.Decided && it.layout != expected }
@@ -97,7 +97,7 @@ class VenueMatcherNoiseTest {
             val truth = drive(fork, lap + lap + lap + lap.take(1), hz = 1.0, startAlong = 30.0)
             for (seed in 1L..20L) {
                 val states = run(fork, fixes(fork, truth, sigma = 3.0, seed = seed, accuracy = 3.0))
-                val expected = Layout.of(lap)
+                val expected = VenueLayout.of(lap)
                 assertTrue(states.none { it.status == LayoutStatus.Decided && it.layout != expected }, "seed $seed")
                 assertTrue(states.none { it.lost || it.changed })
                 if (states.last().status == LayoutStatus.Decided) decided++
@@ -114,7 +114,7 @@ class VenueMatcherNoiseTest {
                 // 4 m to the north-east the whole time, and the usual noise on top.
                 val shifted = truth.map { it.copy(xy = it.xy + Xy(2.8, 2.8)) }
                 val states = run(fork, fixes(fork, shifted, sigma = 1.5, seed = seed))
-                val expected = Layout.of(lap)
+                val expected = VenueLayout.of(lap)
                 assertTrue(states.none { it.status == LayoutStatus.Decided && it.layout != expected }, "seed $seed")
                 assertEquals(LayoutStatus.Decided, states.last().status, "seed $seed")
                 assertTrue(states.none { it.changed || it.status == LayoutStatus.Off })

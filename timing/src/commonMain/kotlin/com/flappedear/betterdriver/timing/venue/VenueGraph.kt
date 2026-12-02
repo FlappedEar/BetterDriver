@@ -82,7 +82,7 @@ class VenueGraph(val venue: VenuePackage) {
      * [CorridorKind.Pit] corridor and has at most [MaxLayoutEdges] edges, each direction on its own.
      * At most [MaxLayouts]; [layoutsComplete] says whether that was all of them.
      */
-    fun layouts(): List<Layout> = search.layouts
+    fun layouts(): List<VenueLayout> = search.layouts
 
     /** False when [layouts] stopped at [MaxLayouts] and the venue has more. */
     val layoutsComplete: Boolean get() = search.complete
@@ -122,7 +122,7 @@ class VenueGraph(val venue: VenuePackage) {
 
 /** The layouts of a graph, found once (FBBD-511): every simple cycle, starting each at its lowest edge. */
 internal class LayoutSearch(private val graph: VenueGraph) {
-    class Found(val layouts: List<Layout>, val cycles: List<IntArray>, val complete: Boolean)
+    class Found(val layouts: List<VenueLayout>, val cycles: List<IntArray>, val complete: Boolean)
 
     private val cycles = ArrayList<IntArray>()
     private val path = ArrayList<Int>()
@@ -133,7 +133,7 @@ internal class LayoutSearch(private val graph: VenueGraph) {
         for (first in 0 until graph.edgeCount) {
             if (usable(first)) follow(first, first)
         }
-        return Found(cycles.map { cycle -> Layout.of(cycle.map(graph::edgeAt)) }, cycles, complete)
+        return Found(cycles.map { cycle -> VenueLayout.of(cycle.map(graph::edgeAt)) }, cycles, complete)
     }
 
     private fun usable(edge: Int) = graph.isAllowed(edge) && graph.corridorAt(edge).kind != CorridorKind.Pit

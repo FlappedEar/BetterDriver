@@ -17,7 +17,7 @@ import com.flappedear.betterdriver.timing.geo.LocalFrame
 import com.flappedear.betterdriver.timing.geo.Xy
 import com.flappedear.betterdriver.timing.venue.DirectedEdge
 import com.flappedear.betterdriver.timing.venue.EdgeBasis
-import com.flappedear.betterdriver.timing.venue.Layout
+import com.flappedear.betterdriver.timing.venue.VenueLayout
 import com.flappedear.betterdriver.timing.venue.UncertainKind
 import com.flappedear.betterdriver.timing.venue.UncertainZone
 import com.flappedear.betterdriver.timing.venue.VenueCorridor
@@ -93,7 +93,7 @@ object ModelTrack {
     /** A cone chicane somewhere in the first right-left: the map cannot tell how wide the road is there. */
     val chicane = UncertainZone("A", 160.0, 200.0, UncertainKind.PossibleChicane)
 
-    val layout: Layout = Layout.of(listOf(DirectedEdge("A", true), DirectedEdge("B", true)))
+    val layout: VenueLayout = VenueLayout.of(listOf(DirectedEdge("A", true), DirectedEdge("B", true)))
 
     /** The lap as the coach builds it: the stations a driver's line is given at. */
     val lap: ModelLap by lazy { ModelLap.of(VenueGraph(venue()), layout)!! }

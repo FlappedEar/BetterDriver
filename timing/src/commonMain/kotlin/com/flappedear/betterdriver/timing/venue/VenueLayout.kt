@@ -17,16 +17,16 @@ data class DirectedEdge(val corridorId: String, val forward: Boolean) {
  * ([reversed]). Where the cycle is taken to start does not matter: two layouts are equal exactly when
  * they are the same cyclic sequence, and [edges] always starts at the same edge of it.
  */
-class Layout private constructor(val edges: List<DirectedEdge>) {
+class VenueLayout private constructor(val edges: List<DirectedEdge>) {
     /** The layout as text, the same for every rotation: the edges in order, separated by spaces. */
     val key: String = edges.joinToString(" ")
 
     /** The same corridors driven the other way round. */
-    fun reversed(): Layout = of(edges.asReversed().map { it.reversed() })
+    fun reversed(): VenueLayout = of(edges.asReversed().map { it.reversed() })
 
     operator fun contains(edge: DirectedEdge): Boolean = edge in edges
 
-    override fun equals(other: Any?): Boolean = other is Layout && other.edges == edges
+    override fun equals(other: Any?): Boolean = other is VenueLayout && other.edges == edges
 
     override fun hashCode(): Int = edges.hashCode()
 
@@ -34,10 +34,10 @@ class Layout private constructor(val edges: List<DirectedEdge>) {
 
     companion object {
         /** The layout that drives [cycle] in order and then starts again at its first edge. */
-        fun of(cycle: List<DirectedEdge>): Layout {
+        fun of(cycle: List<DirectedEdge>): VenueLayout {
             require(cycle.isNotEmpty()) { "a layout needs an edge" }
             val rotations = cycle.indices.map { cycle.subList(it, cycle.size) + cycle.subList(0, it) }
-            return Layout(rotations.minBy { rotation -> rotation.joinToString(" ") })
+            return VenueLayout(rotations.minBy { rotation -> rotation.joinToString(" ") })
         }
     }
 }

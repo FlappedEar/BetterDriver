@@ -101,7 +101,9 @@ fun estimateCapability(
     return capabilityModelOf(
         conditions,
         pools,
-        AxisPool.of(blend.map { Observation(it.levels.values.max(), utcMillisOf(startUtcMillis, it.startSeconds)) }),
+        AxisPool.of(
+            blend.map { PoolObservation(it.levels.values.max(), utcMillisOf(startUtcMillis, it.startSeconds)) },
+        ),
         ModelFacts(
             listOf(CapabilitySource(sessionId, startUtcMillis, seconds, laps, usable.count { it })),
             AxisCounts(

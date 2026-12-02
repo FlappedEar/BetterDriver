@@ -10,7 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class CapabilityEnvelopeTest {
-    private fun pool(vararg levels: Double) = AxisPool.of(levels.mapIndexed { i, g -> Observation(g, 1000L * i) })
+    private fun pool(vararg levels: Double) = AxisPool.of(levels.mapIndexed { i, g -> PoolObservation(g, 1000L * i) })
 
     @Test
     fun theLimitIsTheLevelReachedTwice() {

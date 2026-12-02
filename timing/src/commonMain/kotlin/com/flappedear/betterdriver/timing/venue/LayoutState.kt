@@ -83,7 +83,7 @@ data class MutedZone(
 data class LayoutState(
     val tMicros: Long,
     val status: LayoutStatus,
-    val layout: Layout?,
+    val layout: VenueLayout?,
     val candidates: Int,
     val epoch: Int,
     val changed: Boolean,

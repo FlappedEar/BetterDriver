@@ -84,8 +84,8 @@ class VenueGraphTest {
 
     @Test
     fun `a layout is the same wherever it is taken to start and another one the other way round`() {
-        val a = Layout.of(route("S>", "L>"))
-        val b = Layout.of(route("L>", "S>"))
+        val a = VenueLayout.of(route("S>", "L>"))
+        val b = VenueLayout.of(route("L>", "S>"))
         assertEquals(a, b)
         assertEquals(a.hashCode(), b.hashCode())
         assertEquals(a.key, b.key)
@@ -93,8 +93,8 @@ class VenueGraphTest {
         assertNotEquals(a, a.reversed())
         assertEquals(layout("L<", "S<"), a.reversed())
         assertEquals(a, a.reversed().reversed())
-        assertFalse(Layout.of(route("S>", "K>", "L>")) == Layout.of(route("S>", "L>", "K>")))
-        assertEquals(Layout.of(route("S>", "K>", "L>")), Layout.of(route("K>", "L>", "S>")))
+        assertFalse(VenueLayout.of(route("S>", "K>", "L>")) == VenueLayout.of(route("S>", "L>", "K>")))
+        assertEquals(VenueLayout.of(route("S>", "K>", "L>")), VenueLayout.of(route("K>", "L>", "S>")))
     }
 
     @Test

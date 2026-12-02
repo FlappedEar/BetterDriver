@@ -248,7 +248,7 @@ data class VenuePackage(
 
 /**
  * Ids of venues, nodes and corridors are letters, digits, '-' and '_' only: a venue id is a file name
- * ([VenueStore]) and corridor ids are joined into layout keys ([Layout.key]).
+ * ([VenueStore]) and corridor ids are joined into layout keys ([VenueLayout.key]).
  */
 fun isVenueId(id: String): Boolean =
     id.isNotEmpty() && id.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "-_" }

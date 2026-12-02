@@ -200,5 +200,5 @@ object TestVenues {
 
     fun route(vararg edges: String): List<DirectedEdge> = edges.map { DirectedEdge(it.dropLast(1), it.endsWith(">")) }
 
-    fun layout(vararg edges: String): Layout = Layout.of(route(*edges))
+    fun layout(vararg edges: String): VenueLayout = VenueLayout.of(route(*edges))
 }

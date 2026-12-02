@@ -6,7 +6,7 @@ import com.flappedear.betterdriver.analysis.sim.Corridor
 import com.flappedear.betterdriver.analysis.sim.evenCorridor
 import com.flappedear.betterdriver.analysis.sim.findComplexes
 import com.flappedear.betterdriver.timing.venue.DirectedEdge
-import com.flappedear.betterdriver.timing.venue.Layout
+import com.flappedear.betterdriver.timing.venue.VenueLayout
 import com.flappedear.betterdriver.timing.venue.LayoutPosition
 import com.flappedear.betterdriver.timing.venue.MutedZone
 import com.flappedear.betterdriver.timing.venue.VenueGraph
@@ -17,7 +17,7 @@ import com.flappedear.betterdriver.timing.venue.VenueGraph
  * [complexes]. Lap metres count from the start of the layout's first edge.
  */
 class ModelLap private constructor(
-    val layout: Layout,
+    val layout: VenueLayout,
     val corridor: Corridor,
     val complexes: List<Complex>,
     private val graph: VenueGraph,
@@ -66,7 +66,7 @@ class ModelLap private constructor(
 
     companion object {
         /** The lap of [layout] on [graph]; null when its corridors do not make a lap a search can use. */
-        fun of(graph: VenueGraph, layout: Layout, options: ComplexOptions = ComplexOptions()): ModelLap? {
+        fun of(graph: VenueGraph, layout: VenueLayout, options: ComplexOptions = ComplexOptions()): ModelLap? {
             val xs = mutableListOf<Double>()
             val ys = mutableListOf<Double>()
             val lefts = mutableListOf<Double>()
@@ -101,4 +101,4 @@ class ModelLap private constructor(
 }
 
 /** The edges of a layout, for a log line. */
-internal fun Layout.text(): String = edges.joinToString("") { e: DirectedEdge -> e.toString() }
+internal fun VenueLayout.text(): String = edges.joinToString("") { e: DirectedEdge -> e.toString() }

@@ -16,7 +16,7 @@ const val KeptManoeuvres = 64
 
 /** One manoeuvre's level (g; for the blend, its exponent) and when the manoeuvre began. */
 @Serializable
-data class Observation(val value: Double, val atUtcMillis: Long)
+data class PoolObservation(val value: Double, val atUtcMillis: Long)
 
 /**
  * The manoeuvres of one axis in one speed band: how many there were ([count]), the highest
@@ -25,7 +25,7 @@ data class Observation(val value: Double, val atUtcMillis: Long)
 @Serializable
 data class AxisPool(
     val count: Int = 0,
-    val top: List<Observation> = emptyList(),
+    val top: List<PoolObservation> = emptyList(),
     val firstUtcMillis: Long = 0,
     val lastUtcMillis: Long = 0,
 ) {
@@ -43,7 +43,7 @@ data class AxisPool(
 
     companion object {
         /** The pool of [observations], each one manoeuvre. */
-        fun of(observations: List<Observation>): AxisPool = if (observations.isEmpty()) {
+        fun of(observations: List<PoolObservation>): AxisPool = if (observations.isEmpty()) {
             AxisPool()
         } else {
             AxisPool(
@@ -55,8 +55,8 @@ data class AxisPool(
         }
 
         /** Highest first, the earlier first of two alike, so the same manoeuvres always give the same list. */
-        private fun kept(observations: List<Observation>): List<Observation> = observations
-            .sortedWith(compareByDescending<Observation> { it.value }.thenBy { it.atUtcMillis })
+        private fun kept(observations: List<PoolObservation>): List<PoolObservation> = observations
+            .sortedWith(compareByDescending<PoolObservation> { it.value }.thenBy { it.atUtcMillis })
             .take(KeptManoeuvres)
     }
 }
@@ -92,7 +92,7 @@ internal fun mergedPools(a: List<BandPool>, b: List<BandPool>): List<BandPool> =
 internal fun poolsOf(manoeuvres: Map<Axis, List<Manoeuvre>>, startUtcMillis: Long): List<BandPool> {
     fun pool(axis: Axis, band: Int) = AxisPool.of(
         manoeuvres[axis].orEmpty().mapNotNull { m ->
-            m.levels[band]?.let { Observation(it, utcMillisOf(startUtcMillis, m.startSeconds)) }
+            m.levels[band]?.let { PoolObservation(it, utcMillisOf(startUtcMillis, m.startSeconds)) }
         },
     )
     return manoeuvres.values.flatten().flatMap { it.levels.keys }.distinct().sorted().map { band ->
