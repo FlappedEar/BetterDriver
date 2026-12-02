@@ -157,8 +157,27 @@ private class CornerBook(
     /** Each corner's two fastest passes of this session that beat its [aim]. */
     private val beaten = Array(n) { mutableListOf<CornerPass>() }
 
+    /** Each corner's usable passes, earlier sessions' targets and this session's timed laps, for [ideal] (FBBD-505). */
+    private val history = Array(n) { ArrayDeque<CornerPass>() }
+
+    /** Each corner's pass on a faster driver's lap (FBBD-505), as a target ([asRival]); null for none. */
+    private val rival = arrayOfNulls<CornerPass>(n)
+
+    /** The lap each corner's cue was last worked out on (FBBD-505), so a lap counts once. */
+    private val judgedOnLap = IntArray(n) { NeverCued }
+
+    /** Each corner's laps in a row its own target gave no cue (FBBD-505). */
+    private val ownQuiet = IntArray(n)
+
+    /** Each corner's laps in a row with no cue at all (FBBD-505). */
+    private val quiet = IntArray(n)
+
+    /** The last lap a focus corner rests through (FBBD-505); [NeverCued] when it does not rest. */
+    private val restsUntil = IntArray(n) { NeverCued }
+
     init {
         initialTargets.forEach { t -> if (t.corner in 1..n) consider(t) }
+        initialTargets.forEach { t -> if (t.corner in 1..n) remember(t) }
         aims.forEach { a -> if (a.corner in 1..n && !a.unusable()) aim[a.corner - 1] = a }
     }
 
@@ -197,9 +216,74 @@ private class CornerBook(
         }
     }
 
+    /** [p] is one of its corner's passes for the theoretical best (FBBD-505), when usable. */
+    private fun remember(p: CornerPass) {
+        if (p.unusable()) return
+        val h = history[p.corner - 1]
+        h.addLast(p)
+        while (h.size > IdealHistory) h.removeFirst()
+    }
+
+    /** The theoretical best of corner [i] (FBBD-505): [idealPass] of its passes; null when there is none. */
+    fun ideal(i: Int): CornerPass? = idealPass(history[i])
+
+    /** Corner [i]'s pass on the faster driver's lap (FBBD-505); null without one. */
+    fun rival(i: Int): CornerPass? = rival[i]
+
+    /** [passes] of a faster driver's lap are the rival targets (FBBD-505), each where usable. */
+    fun setRival(passes: List<CornerPass>) {
+        passes.forEach { p -> if (p.corner in 1..n && !p.unusable()) rival[p.corner - 1] = asRival(p) }
+    }
+
+    /**
+     * The time corner [i]'s last pass at race pace lost against the fastest of its targets (FBBD-505):
+     * its fastest pass, its theoretical best and the rival's pass; null without a pass or a target.
+     */
+    private fun toFind(i: Int): Long? {
+        val last = lastAtPace[i]?.takeUnless { it.unusable() }
+        val best = listOfNotNull(targets[i], ideal(i), rival[i]).minOfOrNull { it.timeMicros }
+        return if (last == null || best == null) null else last.timeMicros - best
+    }
+
+    /** Whether corner [i]'s own target gave no cue on its last [PlateauLaps] laps (FBBD-505). */
+    fun plateaued(i: Int): Boolean = ownQuiet[i] >= PlateauLaps
+
+    /**
+     * Corner [i]'s cue on [lap] was worked out (FBBD-505): [own] when its own target gave one, [cued]
+     * when any target did. Each lap counts once.
+     */
+    fun judged(i: Int, lap: Int, own: Boolean, cued: Boolean) {
+        if (judgedOnLap[i] == lap) return
+        judgedOnLap[i] = lap
+        ownQuiet[i] = if (own) 0 else ownQuiet[i] + 1
+        quiet[i] = if (cued) 0 else quiet[i] + 1
+    }
+
+    /**
+     * [lap] is done (FBBD-505): resting corners whose rest is over come back, and focus corners with
+     * no cue on their last [StaleLaps] laps rest for [RestLaps] laps. Gives the corners that came into
+     * the focus for them, in focus order, and those that rest now; both empty when none rests now, or
+     * with an exercise (FBBD-418).
+     */
+    fun rotate(lap: Int): Pair<List<Int>, List<Int>> {
+        if (chosen.only) return emptyList<Int>() to emptyList()
+        for (i in 0 until n) {
+            if (restsUntil[i] != NeverCued && restsUntil[i] <= lap) restsUntil[i] = NeverCued
+        }
+        val before = focus()
+        val tired = before.filter { quiet[it - 1] >= StaleLaps }
+        for (c in tired) {
+            restsUntil[c - 1] = lap + RestLaps
+            quiet[c - 1] = 0
+            ownQuiet[c - 1] = 0
+        }
+        return (if (tired.isEmpty()) emptyList() else focus().filter { it !in before }) to tired
+    }
+
     /** A timed lap's passes become targets where they are faster. */
     fun onTimedLap(passes: List<CornerPass>) {
         passes.forEach(::consider)
+        passes.forEach(::remember)
         // Those that beat the corner's aim count towards a new one.
         for (p in passes) {
             val a = aim.getOrNull(p.corner - 1)
@@ -229,17 +313,28 @@ private class CornerBook(
      * The corners with cues at [Verbosity.Focus], at most [FocusCorners]: the session focus's primary
      * corner first (FBBD-20), then the picked corners (the ones losing the most, when more are picked),
      * then the session focus's secondary corners in order, then the corners losing the most time
-     * against their targets over the last few passes.
+     * against their targets over the last few passes. A resting corner (FBBD-505, [rotate]) is left
+     * out; while one rests, the places left go to the corners with the most time to find ([toFind]).
      */
     fun focus(): Set<Int> {
         if (chosen.only) return chosen.primary.take(1).toSet()
         val loss = losses.map { it.takeIf { l -> l.isNotEmpty() }?.average() }
+        // A corner resting after laps with nothing to say (FBBD-505) leaves its place to the next one.
+        val resting = (1..n).filter { restsUntil[it - 1] != NeverCued }.toSet()
         val byLoss = chosen.picked.sortedByDescending { loss[it - 1] ?: Double.NEGATIVE_INFINITY }
-        val first = (chosen.primary + byLoss + chosen.secondary).distinct().take(FocusCorners)
-        val losing = loss.indices
-            .filter { i -> (loss[i] ?: 0.0) >= MinLossMicros && i + 1 !in first }
-            .sortedByDescending { loss[it] }
-            .map { it + 1 }
+        val first = (chosen.primary + byLoss + chosen.secondary).distinct().filter { it !in resting }.take(FocusCorners)
+        // While corners rest (FBBD-505), the next ones take their places by the time still to find against
+        // the fastest of their targets, own, theoretical best or rival: only those with some to find.
+        val losing = if (resting.isEmpty()) {
+            loss.indices
+                .filter { i -> (loss[i] ?: 0.0) >= MinLossMicros && i + 1 !in first }
+                .sortedByDescending { loss[it] }
+        } else {
+            val toFind = (0 until n).map(::toFind)
+            toFind.indices
+                .filter { i -> (toFind[i] ?: 0L) >= MinLossMicros && i + 1 !in first && i + 1 !in resting }
+                .sortedByDescending { toFind[it] }
+        }.map { it + 1 }
         return (first + losing).take(FocusCorners).toSet()
     }
 
@@ -551,6 +646,13 @@ private class SpeechTiming(
  *   said as itself ("Turn 9, brake to throttle") once that corner was driven at pace, with no target
  *   pass; a focus exercise gets the corner's usual advice.
  * - **Plan** (UI-174 A): on the out-lap the coach says once which corners it works on ([speakPlan]).
+ * - **Plateau** (FBBD-505): once a corner's own target gave no cue on [PlateauLaps] of its laps in a
+ *   row, its cue aims at the corner's theoretical best ([idealPass]: the entry of one pass, the exit
+ *   of another), and without one there at the [rival]'s pass: a faster driver's lap (an iRacing lap
+ *   in Virtual BetterDriver), its steps capped as any cue's. Such a cue is logged with its source. At
+ *   [Verbosity.Focus] a focus corner with no cue at all on [StaleLaps] of its laps in a row rests for
+ *   [RestLaps] laps; the next corners by loss take its place, said once on the next straight that
+ *   fits ("Now, Turn 8", [CueKind.Refocus]).
  *
  * Pure and single-threaded.
  */
@@ -565,6 +667,7 @@ class CueEngine(
     private val focus: List<CornerPick> = emptyList(),
     private val focusSeconds: Map<String, Double> = emptyMap(),
     private val exercise: ExerciseProposal? = null,
+    private val rival: TracedLap? = null,
 ) {
     private val laps = LapCollector(track)
     private val phrases = PhraseBook.of(settings.language)
@@ -592,7 +695,22 @@ class CueEngine(
     }
     private var book: CornerBook? = earlier?.takeIf { it.fits(track) }?.let { r ->
         identified(r.map(), laps.frame, identity).let { m -> CornerBook(m, r.targets, picked(m), aims = r.aims) }
+    }?.also(::withRival)
+
+    /** [b] takes the [rival]'s passes on its corners as rival targets (FBBD-505). */
+    private fun withRival(b: CornerBook) {
+        rival?.let { r -> b.setRival(b.map.passes(r.trace, r.lap.number)) }
     }
+
+    /** The corners that came into the focus for resting ones (FBBD-505), to say on the lap after; null when none. */
+    private var refocus: List<Int>? = null
+
+    /** The last time the focus moved (FBBD-505), for the drive log; null until it has. */
+    var focusMove: FocusMove? = null
+        private set
+
+    /** Corners said as come into the focus (FBBD-505): each is said once a session. */
+    private val refocused = mutableSetOf<Int>()
     /**
      * Without an earlier reference, this session's clean timed laps while the corners still come from
      * them (FBBD-409): until the learning laps are done, a faster lap sets them again. Empty otherwise.
@@ -727,7 +845,7 @@ class CueEngine(
         val cue = when {
             settings.verbosity == Verbosity.Off || inLap.inPitLane -> null
             along == null -> speakPlan(fix.tMicros, null) ?: speakLapTime(fix.tMicros, null, anywhere = true)
-            else -> speakPlan(fix.tMicros, along) ?: speak(fix.tMicros, along)
+            else -> speakPlan(fix.tMicros, along) ?: speakRefocus(fix.tMicros, along) ?: speak(fix.tMicros, along)
         }
         // A lap time said now is the last lap's.
         if (cue != null && cue.lap == laps.timer.lapNumber) saidOnLap++
@@ -748,7 +866,10 @@ class CueEngine(
         // A lap with a GNSS gap (audit A11) is timed and said, but sets no corners and no targets.
         val clean = lap.countsForBest
         val traced = laps.finished.lastOrNull { it.lap.number == lap.number }
-        if (clean) book = bookAfter(traced)
+        if (clean) {
+            val was = book
+            book = bookAfter(traced)?.also { if (it !== was) withRival(it) }
+        }
         lapPasses.clear()
         // A praise still waiting when a cooling-down lap ends goes with the rest of that lap's speech.
         val cooled = inLap.cruising
@@ -758,6 +879,7 @@ class CueEngine(
         if (!inPits) planPending = false
         if (inPits || cooled) praises.clear()
         if (timed) onTimedLap(lap, now, say = !inPits)
+        refocus = refocusAfter(lap.number, timed && !inPits && !cooled)
         cursor = book?.map?.cursor()
         meters = book?.map?.meters(laps.timer.lapNumber).orEmpty()
         meters.forEach { it.start(lap.endMicros, laps.speedKmh) }
@@ -1058,6 +1180,48 @@ class CueEngine(
     }
 
     /**
+     * After [lap] (FBBD-505): focus corners with nothing to say for [StaleLaps] laps rest, and the
+     * corners that took their places, to say on the next lap at [Verbosity.Focus] ([say]) when not said
+     * before; null when none. Not while learning, nor with an exercise (FBBD-418).
+     */
+    private fun refocusAfter(lap: Int, say: Boolean): List<Int>? {
+        val b = book?.takeIf { timedLaps >= learningLaps } ?: return null
+        val (moved, rested) = b.rotate(lap)
+        fun label(c: Int) = b.map.corners.getOrNull(c - 1)?.label ?: c
+        if (rested.isNotEmpty()) focusMove = FocusMove(lap, rested.map(::label), moved.map(::label))
+        // Each corner is said once a session: coming back in later, its cue says it.
+        val came = moved.filter { it !in refocused }
+        return came.takeIf { it.isNotEmpty() && say && settings.verbosity == Verbosity.Focus }
+    }
+
+    /**
+     * Says once, on the lap after the focus moved (FBBD-505), which corners came into it: "Now, Turn 8".
+     * On a straight, only when heard in full before the next braking zone, and after a lap time that
+     * goes first; dropped when the lap ends.
+     */
+    @Suppress("ReturnCount") // Each early return is a reason to say nothing on this fix.
+    private fun speakRefocus(now: Long, along: Double): Cue? {
+        val came = refocus ?: return null
+        // Not cooling down nor on a wet track, and a lap time the coach said nothing else with goes first.
+        if (wet || inLap.cruising || pendingLap?.alone == true) return null
+        val b = book?.takeIf { it.onStraight(along) } ?: return null
+        val corners = came.mapNotNull { b.map.corners.getOrNull(it - 1) }
+        val turns = corners.map { it.label }
+        val text = phrases.refocus(turns, corners.map { it.name })
+        val next = b.next(along)
+        val time = next?.let { speech.timeTo(b.map.path, along, b.zoneStart(it)) }
+        val fits = if (next != null) {
+            time != null && time >= speech.needMicros(text) + MarginMicros
+        } else {
+            speech.kmh >= MinCueSpeedKmh
+        }
+        if (!fits || !speech.free(now)) return null
+        refocus = null
+        refocused += came
+        return speech.said(Cue(++seq, now, laps.timer.lapNumber, CueKind.Refocus, text, turns = turns))
+    }
+
+    /**
      * Says the pending lap time if it is heard in full before the next braking zone, [timeToZone] away.
      * Off the corner map ([anywhere]) nothing is known about braking zones, so it goes as soon as the
      * car is not braking.
@@ -1072,7 +1236,12 @@ class CueEngine(
         return speech.said(Cue(++seq, now, pending.lap, CueKind.LapTime, pending.text))
     }
 
-    /** The corner cue for [corner] on this straight, or null if there is nothing to say. */
+    /**
+     * The corner cue for [corner] on this straight, or null if there is nothing to say. Towards the
+     * corner's own target first; once that gave no cue on [PlateauLaps] laps in a row, towards its
+     * theoretical best and then the rival's lap (FBBD-505). [log]: held-back cues are reported and the
+     * lap counts towards a plateau; a quiet probe ([aheadOf]) does neither.
+     */
     @Suppress("ReturnCount") // The exercise's cue, or a reason for none, or the cue.
     private fun cornerCue(b: CornerBook, corner: Corner, now: Long, log: Boolean = true): Cue? {
         val i = corner.number - 1
@@ -1082,6 +1251,54 @@ class CueEngine(
         val target = b.confirmed(i)?.takeIf { it !== last }
         exercise?.advice?.let { return exerciseCue(b, corner, now, lap, last, it) }
         if (last == null || target == null || !mayCue(b, corner, lap)) return null
+        val held = mutableListOf<CueSkip>()
+        val own = targetCue(b, corner, now, last, target, TargetSource.Own, held)
+        // The driver stopped improving here (FBBD-505): a further target, faster than his own.
+        val cue = own ?: b.takeIf { it.plateaued(i) }?.let { furtherCue(it, corner, now, last, target, held) }
+        if (log) {
+            b.judged(i, lap, own = own != null, cued = cue != null)
+            // One report per corner and lap: why its own target's cue was held back.
+            if (cue == null) held.firstOrNull()?.let(skips::add)
+        }
+        return cue
+    }
+
+    /**
+     * The cue at [corner] towards a target beyond the own [target] (FBBD-505): the corner's theoretical
+     * best when faster than it, else the rival's pass when faster than it; null when neither asks for anything.
+     */
+    @Suppress("LongParameterList") // The corner, the passes and where held-back cues go.
+    private fun furtherCue(
+        b: CornerBook,
+        corner: Corner,
+        now: Long,
+        last: CornerPass,
+        target: CornerPass,
+        held: MutableList<CueSkip>,
+    ): Cue? {
+        val i = corner.number - 1
+        return b.ideal(i)?.takeIf { it.timeMicros < target.timeMicros }
+            ?.let { targetCue(b, corner, now, last, it, TargetSource.Ideal, held) }
+            ?: b.rival(i)?.takeIf { it.timeMicros < target.timeMicros }
+                ?.let { targetCue(b, corner, now, last, it, TargetSource.Rival, held) }
+    }
+
+    /**
+     * The cue at [corner] from [last] towards [target], from [source] (FBBD-505), or null. A cue held
+     * back for weak evidence (FBBD-414) goes to [held].
+     */
+    @Suppress("LongParameterList") // The corner, the passes and where the target came from.
+    private fun targetCue(
+        b: CornerBook,
+        corner: Corner,
+        now: Long,
+        last: CornerPass,
+        target: CornerPass,
+        source: TargetSource,
+        held: MutableList<CueSkip>,
+    ): Cue? {
+        val i = corner.number - 1
+        val lap = laps.timer.lapNumber
         // What he usually does here lately, not the last pass alone (FBBD-410).
         val usual = b.usual(i, last, target)
         val unidentified = identity != null && corner.cornerId == null
@@ -1090,8 +1307,8 @@ class CueEngine(
         val confidence = confidenceOf(doubts)
         // Low: weak evidence gives no advice at all; Medium: advice without its number.
         val advice = recentAdvice(usual, last, target, corner, b.plannedGear(i), gearbox)
-        if (log && !confidence.advises && advice.isNotEmpty()) {
-            skips += CueSkip(now, lap, corner.number, corner.label, corner.cornerId, doubts)
+        if (!confidence.advises && advice.isNotEmpty()) {
+            held += CueSkip(now, lap, corner.number, corner.label, corner.cornerId, doubts)
         }
         val asked = advice.takeIf { confidence.advises }.orEmpty()
             .map { it.withPrecision(confidence.precise) }
@@ -1100,7 +1317,7 @@ class CueEngine(
             Cue(
                 0, now, lap, CueKind.Corner, phrases.corner(corner, advice, also), corner.number, advice, usual, target,
                 turn = corner.label, turnName = corner.name, cornerId = corner.cornerId, confidence = confidence,
-                doubts = doubts, also = also,
+                doubts = doubts, also = also, source = source.takeIf { it != TargetSource.Own },
             )
         }
     }

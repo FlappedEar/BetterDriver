@@ -43,9 +43,9 @@ data class CueReview(val cues: List<ReviewedCue>, val problems: Int) {
             var unsaid = 0
             for (e in events.sortedBy { it.tMicros }) {
                 when (e.kind) {
-                    // The out-lap plan (UI-174 A) is no corner cue: it has no pass to review.
+                    // The out-lap plan (UI-174 A) and a moved focus (FBBD-505) are no corner cues: no pass to review.
                     CoachEvents.CUE -> CoachEvents.parseCue(e.tMicros, e.text)
-                        ?.takeIf { it.kind != CueKind.Plan }
+                        ?.takeIf { it.kind != CueKind.Plan && it.kind != CueKind.Refocus }
                         ?.let {
                             latest[it.seq] = cues.size
                             cues += ReviewedCue(it, null)
