@@ -153,7 +153,10 @@ class ConfidenceRealTest {
         assertTrue(corner.size >= 5, "corner cues from the clean laps: ${corner.size}")
         for (c in corner) {
             assertTrue(c.before?.unusable() != true && c.target?.unusable() != true, "'${c.text}': ${c.doubts}")
-            assertTrue(outages.none { it.lap == c.before?.lap && it.corner == c.corner }, "'${c.text}' from a gap")
+            // The coach's corners come from its own reference, not [map]: its pass numbered like a gapped one
+            // can lie clear of the outage, and then its own data shows no gap (FBBD-520).
+            val gapped = outages.any { it.lap == c.before?.lap && it.corner == c.corner }
+            assertTrue(!gapped || (c.before?.gapMicros ?: 0L) < OutageMicros, "'${c.text}' from a gap: ${c.before}")
         }
         val fromGaps = results.filter { it.after.unusable() }.map { "lap ${it.after.lap} corner ${it.after.corner}" }
         assertEquals(emptyList(), fromGaps, "results measured on a gap")

@@ -824,12 +824,14 @@ class CueEngine(
     /**
      * Why the coach says nothing about corners now (FBBD-202): [CoachEvents.PIT_LANE] after a lap that
      * ended in the pit lane, [CoachEvents.COOLING_DOWN] once the car lifted off to cool down,
+     * [CoachEvents.OUT_LAP] leaving the pits before a corner at race pace (FBBD-520),
      * [CoachEvents.WET_TRACK] while the track is [wet] (FBBD-403); else null.
      */
     val quietReason: String?
         get() = when {
             inLap.inPitLane -> CoachEvents.PIT_LANE
             inLap.cruising -> CoachEvents.COOLING_DOWN
+            inLap.leavingPits -> CoachEvents.OUT_LAP
             wet -> CoachEvents.WET_TRACK
             else -> null
         }
@@ -912,13 +914,16 @@ class CueEngine(
         lapPasses.clear()
         // A praise still waiting when a cooling-down lap ends goes with the rest of that lap's speech.
         val cooled = inLap.cruising
+        // A lap out of the pit lane (FBBD-520): its time went in the pit lane, so it is not said.
+        val outLap = inLap.outLap
         val inPits = inLap.onLapDone(laps.speedKmh, book?.map?.path)
         if (inPits) pendingLap = null
         // The out-lap is the first lap that ends on track: a session started in the pits crosses the line there first.
         if (!inPits) planPending = false
-        praises.onLapDone(inPits, cooled)
-        if (timed) onTimedLap(lap, now, say = !inPits, lostIn = lostIn)
-        refocus = refocusAfter(lap.number, timed && !inPits && !cooled)
+        val flying = !inPits && !outLap
+        praises.onLapDone(!flying, cooled)
+        if (timed) onTimedLap(lap, now, say = flying, lostIn = lostIn)
+        refocus = refocusAfter(lap.number, timed && flying && !cooled)
         cursor = book?.map?.cursor()
         meters = book?.map?.meters(laps.timer.lapNumber).orEmpty()
         meters.forEach { it.start(lap.endMicros, laps.speedKmh) }
@@ -1016,7 +1021,8 @@ class CueEngine(
     }
 
     private fun onPass(pass: CornerPass, now: Long): CueResult? {
-        val cruising = inLap.cruising
+        // Leaving the pits (FBBD-520) is not race pace either: nothing is coached from or measured on it.
+        val cruising = inLap.cruising || inLap.leavingPits
         book?.onPass(pass, cruising)
         // Back at race pace after a lift for traffic: coached again from the next corner (FBBD-252).
         inLap.onCornerPass(pass.timeMicros, book?.targets?.getOrNull(pass.corner - 1)?.timeMicros)
