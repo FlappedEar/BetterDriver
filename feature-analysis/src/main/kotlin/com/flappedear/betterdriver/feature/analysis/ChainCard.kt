@@ -58,6 +58,7 @@ internal fun ChainCard(chain: ChainUi, modifier: Modifier = Modifier) {
                 fontWeight = FontWeight.Bold,
             )
         }
+        Dim(ChainUi.Subtitle)
         Column {
             chain.steps.forEachIndexed { i, step -> StepRow(step, last = i == chain.steps.lastIndex) }
         }

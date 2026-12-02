@@ -205,6 +205,7 @@ private struct ChainCard: View {
                 Spacer()
                 Text("\(chain.gain) s per lap").font(.body.weight(.bold).monospacedDigit()).foregroundStyle(Palette.warning)
             }
+            dim(chain.subtitle)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(chain.steps.enumerated()), id: \.offset) { i, step in
                     ChainStepRow(step: step, last: i == chain.steps.count - 1)

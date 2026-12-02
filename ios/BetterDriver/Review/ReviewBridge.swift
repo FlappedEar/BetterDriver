@@ -161,6 +161,7 @@ struct LineChainMark: Hashable {
 /// Why a corner's exit was slow (FBBD-518): the typical lap's chain, both speeds (UI-332 B), the time per stretch.
 struct LineChain: Hashable {
     let title: String
+    let subtitle: String
     let key: String
     let chartKey: String
     let gain: String
@@ -432,6 +433,7 @@ enum ReviewBridge {
         ]
         return LineChain(
             title: ChainUi.companion.Title,
+            subtitle: ChainUi.companion.Subtitle,
             key: ChainUi.companion.Key,
             chartKey: ChainUi.companion.ChartKey,
             gain: twoDecimals(c.gainSeconds),

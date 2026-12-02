@@ -32,7 +32,8 @@ data class ChainUi(
     val speeds: ChainSpeeds,
 ) {
     companion object {
-        const val Title = "Why · your typical lap against your target"
+        const val Title = "Why"
+        const val Subtitle = "Your typical lap against your target."
         const val Key = "Orange: where the time starts to go. Red: what follows from it."
         const val ChartKey = "Yours solid, target dashed · B brake · A slowest · T throttle · E corner end"
     }
