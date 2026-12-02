@@ -13,6 +13,13 @@ The full notes of every release are on
   **Video** tab in a session; the iPad laid out as an Android tablet, without **Drive**.
   See [iPhone and iPad](ios.md).
 
+## 1.38.0
+
+- Learning coach: pick the next session's exercises on a session's **Summary** and see the result of a driven exercise there, with an optional question.
+- Coach: every number with its unit; the brake point only counted to the corner's start; on a short straight, what the faster pass did differently instead of "more speed".
+- Coach: corners you named in the track editor are said by their names.
+- Coach: new targets when a corner stops improving, and a quieter coach ("best yet" once per corner per stint, other laps as their gap to the best and where time was lost).
+
 ## 1.37.0
 
 - Coach: a corner cue asks for what your usual pass at that corner needs, not what one odd lap did, and does not ask again for a change you already made on the last lap.
