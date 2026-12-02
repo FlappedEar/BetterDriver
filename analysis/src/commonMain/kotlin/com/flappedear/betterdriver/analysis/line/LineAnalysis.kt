@@ -1,7 +1,9 @@
 package com.flappedear.betterdriver.analysis.line
 
 import com.flappedear.betterdriver.analysis.SessionAnalysis
+import com.flappedear.betterdriver.analysis.corners.PedalScale
 import com.flappedear.betterdriver.analysis.corners.measureCornerLap
+import com.flappedear.betterdriver.analysis.corners.throttleScale
 import com.flappedear.betterdriver.analysis.corners.lateralOffsetMeters
 import com.flappedear.betterdriver.analysis.data.Aliases
 import com.flappedear.betterdriver.analysis.data.Interpolation
@@ -94,6 +96,10 @@ data class LinePoint(
     val pedal: PedalState?,
     /** The steering wheel in degrees, positive turning left (FBBD-321); null without the car's steering angle. */
     val steerDeg: Double? = null,
+    /** Telemetry seconds when the lap was here (FBBD-518): the time along the window, as the lap was timed. */
+    val time: Double? = null,
+    /** The measured throttle in percent (FBBD-518); null without the car's throttle. */
+    val throttlePct: Double? = null,
 )
 
 /** One lap through one corner's window: its time there, where it braked, turned and accelerated. */
@@ -183,6 +189,9 @@ data class CornerLine(
     val confirming: LinePass? = null,
     /** A lower gear that pulls harder from the reference lap's slowest point (FBBD-326); null without. */
     val gear: CornerGear? = null,
+    /** Where the corner itself starts and ends inside the window (FBBD-518). */
+    val cornerStartMeters: Double? = null,
+    val cornerEndMeters: Double? = null,
 )
 
 /** A session's fastest lap against the target pass through each corner of every lap at the track. */
@@ -255,6 +264,8 @@ internal fun lineOf(reader: LineReader, read: List<SessionLines>, thresholds: Li
             own.fastest[k].firstOrNull()?.seconds,
             second,
             cornerGear(gearbox, refPass.minimumSpeedKmh, refPass.apexRpm, read.flatMap { it.apexes[k] }),
+            w.corner.startProgressMeters,
+            w.corner.endProgressMeters,
         )
     }
     return LineAnalysis(reference.number, reference.lapSeconds, corners, read.sumOf { it.laps }, read.size, gearbox)
@@ -541,7 +552,10 @@ private class LineProbe(private val session: TelemetrySession, private val axis:
         stations(window, length).mapNotNull { p ->
             val time = timeAtProgress(trace, p) ?: return@mapNotNull null
             val at = position(time) ?: return@mapNotNull null
-            LinePoint(p, at.eastMeters, at.northMeters, offset(at, p), speedAt(time), pedalAt(time), steerAt(time))
+            LinePoint(
+                p, at.eastMeters, at.northMeters, offset(at, p), speedAt(time), pedalAt(time), steerAt(time), time,
+                throttleAt(time),
+            )
         }
 
     fun offsetAt(time: Double, progress: Double): Double? = position(time)?.let { offset(it, progress) }
@@ -569,6 +583,18 @@ private class LineProbe(private val session: TelemetrySession, private val axis:
     }
 
     private val steering = vehicleChannel(session, VehicleChannel.SteeringAngle)
+
+    private val throttle = session.channel(Aliases.THROTTLE)
+    private val throttleFactor = when (throttleScale(session)) {
+        PedalScale.Percent -> 1.0
+        PedalScale.Fraction -> PercentPerFraction
+        PedalScale.Unknown -> null
+    }
+
+    /** The measured throttle in percent at [time] (FBBD-518); a gap like the engine speed's is not bridged. */
+    private fun throttleAt(time: Double): Double? = throttleFactor?.let { f ->
+        throttle?.valueAt(time, minimumGapSeconds = MaxRpmGapSeconds)?.let { it * f }
+    }
 
     /** The wheel at [time]; a gap of the adapter's longer than [MaxSteeringGapSeconds] is not bridged. */
     private fun steerAt(time: Double): Double? = steering?.valueAt(time, minimumGapSeconds = MaxSteeringGapSeconds)
@@ -602,4 +628,5 @@ private class LineProbe(private val session: TelemetrySession, private val axis:
 }
 
 private const val KmhPerMetrePerSecond = 3.6
+private const val PercentPerFraction = 100.0
 private const val StandardGravity = 9.80665

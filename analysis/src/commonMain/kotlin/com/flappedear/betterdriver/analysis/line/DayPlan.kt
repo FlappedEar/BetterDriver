@@ -49,10 +49,13 @@ fun dayPlan(
             CornerLine(
                 c.segmentId, c.name, c.turnsLeft, c.startMeters, c.endMeters, c.typical ?: c.bestLap, c.target,
                 c.perLapGainSeconds, emptyList(), c.advice,
+                cornerStartMeters = c.cornerStartMeters,
+                cornerEndMeters = c.cornerEndMeters,
             )
         },
         analysis.sessions.sumOf { it.laps },
         analysis.sessions.size,
+        analysis.gearbox,
     )
     // No braking points beyond his best (FBBD-312): the day's focus is the corners a typical lap
     // loses, as the day's page shows them.
