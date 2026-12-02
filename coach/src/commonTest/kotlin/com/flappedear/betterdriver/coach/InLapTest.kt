@@ -89,4 +89,40 @@ class InLapTest {
         // Without a reference lap the line speed means nothing.
         assertFalse(InLap().onLapDone(20.0, null))
     }
+
+    @Test
+    fun `a lap after one ended in the pit lane is the out-lap - FBBD-520`() {
+        val lap = InLap()
+        assertTrue(lap.onLapDone(30.0, path), "the in-lap ended in the pit lane")
+        assertTrue(lap.outLap)
+        assertTrue(lap.leavingPits)
+        // The first corner out of the pits is slow; one near its best is race pace again.
+        lap.onCornerPass(15_000_000L, 10_000_000L)
+        assertTrue(lap.leavingPits)
+        lap.onCornerPass(10_200_000L, 10_000_000L)
+        assertFalse(lap.leavingPits)
+        assertTrue(lap.outLap, "still the out-lap: its time is not said")
+        assertFalse(lap.onLapDone(125.0, path))
+        assertFalse(lap.outLap, "the next lap is a flying lap")
+    }
+
+    @Test
+    fun `far below race pace before the first corner is out of the pit lane - FBBD-520`() {
+        val lap = InLap()
+        assertFalse(lap.onLapDone(125.0, path))
+        lap.update(0L, 26.0, 20.0, path)
+        assertTrue(lap.outLap)
+        assertTrue(lap.leavingPits)
+        assertFalse(lap.quiet, "getting up to speed is coached")
+    }
+
+    @Test
+    fun `slow after the first corner of a flying lap is not the out-lap - FBBD-520`() {
+        val lap = InLap()
+        assertFalse(lap.onLapDone(125.0, path))
+        lap.update(0L, 128.0, 20.0, path)
+        lap.onCornerPass(10_100_000L, 10_000_000L)
+        lap.update(20_000_000L, 40.0, 500.0, path)
+        assertFalse(lap.outLap)
+    }
 }

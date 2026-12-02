@@ -18,19 +18,23 @@ import kotlin.test.assertTrue
  * 16 lift off from race pace just past the line.
  */
 class DemoReplayCoachTest {
-    private val cues: List<Cue> by lazy {
+    private val updates: List<CoachUpdate> by lazy {
         val dir = File("../app/src/main/assets/demo")
         val track = TrackJson.decode(File(dir, "silesia-ring.track.json").readText())
         val replay = SessionReplay.read(File(dir, "silesia-ring.replay").readText(), 0L)
         val engine = CueEngine(track, CoachSettings(verbosity = Verbosity.Full, audioDelayMillis = 120))
-        (0L until Minutes * 60 * replay.rateHz).flatMap { n ->
+        (0L until Minutes * 60 * replay.rateHz).mapNotNull { n ->
             val t = n * 1_000_000L / replay.rateHz
             val values = replay.fix(n)
-            val fix = SampleSet(t, values).toFix() ?: return@flatMap emptyList()
+            val fix = SampleSet(t, values).toFix() ?: return@mapNotNull null
             val kmh = values.firstOrNull { it.channelId == GnssChannels.SPEED_KMH.id }?.value
-            engine.update(CoachFix(t, fix.lat, fix.lon, kmh)).cues
+            engine.update(CoachFix(t, fix.lat, fix.lon, kmh))
         }
     }
+
+    private val cues: List<Cue> get() = updates.flatMap { it.cues }
+
+    private val engineResults: List<CueResult> get() = updates.flatMap { it.results }
 
     private val corner get() = cues.filter { it.kind == CueKind.Corner }
 
@@ -49,6 +53,19 @@ class DemoReplayCoachTest {
     fun `no praise for a corner driven cooling down`() {
         val praised = cues.filter { it.kind == CueKind.Praise }.mapNotNull { it.praised?.lap }
         assertTrue(praised.none { it == 10 || it == 16 }, "praise for laps $praised")
+    }
+
+    @Test
+    fun `no lap time is said for a lap out of the pit lane - FBBD-520`() {
+        val times = cues.filter { it.kind == CueKind.LapTime }.map { it.lap }
+        assertTrue(6 !in times && 13 !in times, "lap times said for laps $times")
+    }
+
+    @Test
+    fun `no cue result is measured on the way out of the pit lane - FBBD-520`() {
+        // Lap 6 drives Turn 1 out of the pit lane at 86 km/h, where race pace is 145.
+        val corner1 = engineResults.filter { it.after.lap == 6 && it.after.corner == 1 }
+        assertTrue(corner1.isEmpty(), "results $corner1")
     }
 
     @Test
