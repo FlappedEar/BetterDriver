@@ -361,6 +361,10 @@ abstract class AnalysisLayoutTest(private val device: String) {
         compose.waitForIdle()
         compose.onNode(hasText("Apex 8 m later")).assertExists()
         compose.onNode(hasText("‹ All corners")).assertExists()
+        // Why the exit was slow (FBBD-518): the typical lap's chain, its steps and both speeds.
+        compose.onNodeWithTag(ChainCardTag).performScrollTo().assertExists()
+        compose.onNodeWithTag(ChainChartTag).assertExists()
+        compose.onNode(hasText("3.6 km/h slower · 17 m later")).assertExists()
         compose.saveScreenshot(device, "analysis_line_corner")
         problems += compose.layoutProblems().map { "corner: $it" }
         check(problems.isEmpty()) { "where to find time on $device:\n" + problems.joinToString("\n") }

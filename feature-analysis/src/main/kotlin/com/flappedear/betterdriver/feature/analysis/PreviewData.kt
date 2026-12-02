@@ -9,6 +9,9 @@ import com.flappedear.betterdriver.analysis.driving.DrivingStateRun
 import com.flappedear.betterdriver.analysis.geo.GeoCoordinate
 import com.flappedear.betterdriver.analysis.geo.MetricPoint
 import com.flappedear.betterdriver.analysis.geo.unprojectCoordinate
+import com.flappedear.betterdriver.analysis.line.ChainRole
+import com.flappedear.betterdriver.analysis.line.ChainSpeed
+import com.flappedear.betterdriver.analysis.line.ChainSpeeds
 import com.flappedear.betterdriver.analysis.line.LinePlan
 import com.flappedear.betterdriver.analysis.line.PlanAdvice
 import com.flappedear.betterdriver.analysis.line.PlanCorner
@@ -359,9 +362,60 @@ internal val PreviewLine = LineUi(
             listOf("Brake 5 m earlier", "Apex 2 m tighter", "Carry 2 km/h more through the slowest point"),
         ),
         previewLineCorner(1, "T2–3", 0.0, listOf("Your best lap is as quick as your target here.")),
-        previewLineCorner(2, "T4", 0.31, listOf("Apex 8 m later", "Back on the throttle 5 m earlier")),
+        previewLineCorner(2, "T4", 0.31, listOf("Apex 8 m later", "Back on the throttle 5 m earlier"))
+            .copy(chain = PreviewChain),
         previewLineCorner(3, "T5", 0.0, listOf("Your best lap is as quick as your target here.")),
     ),
+)
+
+/**
+ * Why the exit was slow (FBBD-518) through T2 of Arek's Jastrząb session of 29 Aug 2026 at 16:06:
+ * his typical lap against his target, as the analysis gave it, the speeds every 4 m (speeds only,
+ * no place). For the layout tests and previews of the corner card (UI-330 A, UI-331 A, UI-332 B).
+ */
+internal val PreviewChain = ChainUi(
+    gainSeconds = 0.057,
+    steps = listOf(
+    ChainStepUi("Brake", "9 m later", ChainRole.Same),
+    ChainStepUi("Slowest point", "3.6 km/h slower · 17 m later", ChainRole.Origin),
+    ChainStepUi("Throttle", "21 m later", ChainRole.Follows),
+    ChainStepUi("Corner exit", "4.1 km/h slower", ChainRole.Follows),
+    ),
+    note = null,
+    stretches = listOf(
+    ChainStretchUi("Braking in", -0.074),
+    ChainStretchUi("Exit", 0.131),
+    ),
+    speeds = ChainSpeeds(
+    yours = previewSpeeds(PreviewChainMeters, PreviewChainYours),
+    target = previewSpeeds(PreviewChainMeters, PreviewChainTarget),
+    brakeMeters = 65.6,
+    apexMeters = 136.0,
+    throttleMeters = 128.5,
+    cornerEndMeters = 168.0,
+    behindMeters = 142.0,
+    ),
+)
+
+private fun previewSpeeds(meters: DoubleArray, kmh: DoubleArray) =
+    meters.indices.map { ChainSpeed(meters[it], kmh[it]) }
+
+private val PreviewChainMeters = doubleArrayOf(
+    0.0, 4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 28.0, 32.0, 36.0, 40.0, 44.0, 48.0, 52.0, 56.0, 60.0, 64.0,
+    68.0, 72.0, 76.0, 80.0, 84.0, 88.0, 92.0, 96.0, 100.0, 104.0, 108.0, 112.0, 116.0, 120.0, 124.0,
+    128.0, 132.0, 136.0, 140.0, 144.0, 148.0, 152.0, 156.0, 160.0, 164.0, 168.0,
+)
+
+private val PreviewChainYours = doubleArrayOf(
+    104.9, 106.1, 107.2, 108.4, 109.5, 110.5, 111.4, 112.5, 113.4, 114.3, 115.5, 116.3, 117.3, 118.1,
+    118.7, 118.9, 119.5, 119.0, 118.0, 117.2, 115.8, 114.2, 112.1, 109.7, 107.2, 104.7, 102.1, 99.2,
+    96.2, 93.2, 89.3, 85.8, 82.3, 78.1, 76.1, 74.9, 73.5, 72.7, 71.8, 72.3, 73.0, 74.1, 74.6,
+)
+
+private val PreviewChainTarget = doubleArrayOf(
+    101.5, 102.8, 103.9, 105.2, 106.5, 107.5, 108.6, 109.5, 110.4, 111.6, 112.6, 113.4, 114.4, 115.1,
+    115.9, 116.5, 117.5, 117.7, 117.1, 116.0, 113.8, 111.8, 109.3, 106.7, 103.9, 100.8, 97.1, 93.8, 90.9,
+    86.8, 82.5, 79.5, 77.8, 76.2, 75.4, 75.8, 76.3, 76.6, 76.7, 77.0, 77.7, 78.4, 78.7,
 )
 
 /**

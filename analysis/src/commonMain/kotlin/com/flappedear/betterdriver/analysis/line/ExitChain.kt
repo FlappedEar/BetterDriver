@@ -58,9 +58,32 @@ data class ExitChain(
     val fromThereSeconds: Double? = null,
     /** Whether the exit itself was slower than the target's, whatever its role in the chain. */
     val slowExit: Boolean = false,
+    /** Both speeds through the window, for the chart (UI-332 B); empty where not read. */
+    val speeds: ChainSpeeds = ChainSpeeds(),
 ) {
 
     fun step(link: ChainLink): ChainStep? = steps.firstOrNull { it.link == link }
+}
+
+/** One speed reading: [meters] from the start of the window's shared stretch, [kmh] there. */
+data class ChainSpeed(val meters: Double, val kmh: Double)
+
+/**
+ * Your speed and the target's through the window (UI-332 B), on one distance scale from where both
+ * passes have points, with where the target brakes, is slowest and is back on the throttle, the
+ * corner's end, and where your speed falls behind for good; each null where not known.
+ */
+data class ChainSpeeds(
+    val yours: List<ChainSpeed> = emptyList(),
+    val target: List<ChainSpeed> = emptyList(),
+    val brakeMeters: Double? = null,
+    val apexMeters: Double? = null,
+    val throttleMeters: Double? = null,
+    val cornerEndMeters: Double? = null,
+    val behindMeters: Double? = null,
+) {
+    /** The longer of the two, at least 1 m. */
+    val meters: Double get() = (yours + target).maxOfOrNull { it.meters }?.coerceAtLeast(1.0) ?: 1.0
 }
 
 /**
@@ -200,7 +223,29 @@ fun exitChain(corner: PlanCorner, thresholds: ChainThresholds = ChainThresholds(
         fallsBehindMeters = behindFrom?.let { cornerEnd - it },
         fromThereSeconds = behindFrom?.let { (lost(end) - lost(it)) * scale },
         slowExit = slower(exitKmh),
+        speeds = ChainSpeeds(
+            yours = yours.speeds(from, end),
+            target = target.speeds(from, end),
+            brakeMeters = target.at(corner.target.brake)?.minus(from)?.takeIf { it >= 0.0 },
+            apexMeters = apexAt - from,
+            throttleMeters = target.at(corner.target.throttle)?.minus(from)?.takeIf { it >= 0.0 },
+            cornerEndMeters = cornerEnd - from,
+            behindMeters = behindFrom?.minus(from),
+        ),
     )
+}
+
+/**
+ * The chain of [corner]'s typical pass (FBBD-518, UI-333 A: what you lose on every lap) against the
+ * pass driven twice the coach aims at; null without a typical pass in the plan, or when it is within
+ * [LineThresholds.gainSeconds] of the target.
+ */
+fun typicalChain(corner: PlanCorner, thresholds: ChainThresholds = ChainThresholds()): ExitChain? {
+    val typical = corner.typical ?: return null
+    val target = corner.drivenTarget
+    val gain = typical.seconds - target.seconds
+    return exitChain(corner.copy(reference = typical, target = target, gainSeconds = gain), thresholds)
+        .takeIf { gain >= LineThresholds().gainSeconds }
 }
 
 /** The chain of every corner of [plan] with time to find, most time first. */
@@ -252,6 +297,11 @@ private class Along(private val points: List<PlanPoint>, private val along: Doub
     }
 
     private val timed = points.all { it.seconds != null }
+
+    /** The speed at every point from [from] to [to], measured from [from]. */
+    fun speeds(from: Double, to: Double): List<ChainSpeed> = points.indices
+        .filter { along[it] in from..to }
+        .map { ChainSpeed(along[it] - from, points[it].speedKmh!!) }
 
     /** The first point from [from] on with the throttle at [FullPedalPct] or more; null without the throttle. */
     fun fullThrottleAfter(from: Double?): Double? {
