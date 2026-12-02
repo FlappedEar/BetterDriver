@@ -354,6 +354,17 @@ jobs:
           sed -n '/SMOKE app:/,/Test Case .*failed/p' build/xcodebuild.log | head -n 300 || true
           python3 -c 'import json; d=json.load(open("build/summary.json")); print("RESULT", d.get("result"), d.get("passedTests"), "passed", d.get("failedTests"), "failed"); [print("FAILED", json.dumps(f)) for f in d.get("testFailures", [])]' || head -c 3000 build/summary.json
           exit $status
+      # FBBD-528: when a test fails, the app's own log lines that say what it was doing: a busy main
+      # thread ("Hang", debug builds under a UI test), each analysis's time ("Review") and each launch
+      # ("start main"). The app's log is in its simulator container; a clone of the simulator
+      # (mac-mini-1's parallel testing) keeps its own, which this does not reach.
+      - name: App log of the failed tests
+        if: failure()
+        run: |
+          data=$(xcrun simctl get_app_container "${{ steps.sim.outputs.udid }}" com.flappedear.betterdriver data 2>/dev/null) || { echo "no app container on this simulator"; exit 0; }
+          log="$data/Library/Application Support/logs/betterdriver.log"
+          [ -f "$log" ] || { echo "no app log at $log"; exit 0; }
+          grep -E " (Hang|Review|App|Imports)[ :]| start main" "$log" | tail -n 300 || true
       # The UI tests' screenshots of the demo sessions' review (FBBD-331), one PNG per tab and device.
       - name: Review screenshots
         if: always()
