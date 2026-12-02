@@ -227,6 +227,16 @@ class ModelSession(
         clock += ModelTrack.lapMicros(line, pace)
     }
 
+    /** [seconds] parked 2 km from the venue, a fix a second: a tow to the box, a reset (FBBD-525). */
+    fun offVenue(seconds: Int) {
+        repeat(seconds) {
+            clock += 1_000_000
+            val out = coach.fix(clock, 10.02, 10.02, 0.0, voiceFree = !voiceBusy)
+            out.events.forEach { events += "${it.tMicros} ${it.text}" }
+        }
+        clock += 1_000_000
+    }
+
     fun conditions(key: String) {
         coach.conditions(key, clock).forEach { events += "${it.tMicros} ${it.text}" }
     }

@@ -7,6 +7,7 @@ import com.flappedear.betterdriver.timing.venue.LayoutState
 import com.flappedear.betterdriver.timing.venue.LayoutStatus
 import com.flappedear.betterdriver.timing.venue.VenueFix
 import com.flappedear.betterdriver.timing.venue.VenueGraph
+import com.flappedear.betterdriver.timing.venue.VenueLayout
 import com.flappedear.betterdriver.timing.venue.VenuePackage
 import kotlin.math.hypot
 import kotlin.math.max
@@ -47,6 +48,11 @@ class ModelCoach(
     private val geometry = venue.geometryVersion
 
     private var lap: ModelLap? = null
+
+    /** The layout the car left the venue on, and the matcher's epoch then (FBBD-525); null while on it. */
+    private class Away(val layout: VenueLayout, val epoch: Int)
+
+    private var away: Away? = null
     private var epoch = 0
     private var conditions = "unknown"
     private var laps = 0
@@ -124,9 +130,21 @@ class ModelCoach(
         val gone = decided == null || decided != model?.layout || state.changed
         if (model != null && gone) {
             lap = null
-            restart(tMicros, if (decided == null) "layout_lost" else "layout_changed")
+            // Off the venue on the layout still decided (a reset, a tow, the pits; FBBD-525): the open
+            // task goes, but the passes driven so far stay for when he is back on the same layout.
+            val off = decided == null && !state.changed && state.status == LayoutStatus.Off &&
+                state.layout == model.layout
+            if (off) {
+                away = Away(model.layout, state.epoch)
+                pause(tMicros)
+            } else {
+                restart(tMicros, if (decided == null) "layout_lost" else "layout_changed")
+            }
         }
         if (lap == null && decided != null) {
+            val was = away
+            away = null
+            if (was != null && (was.layout != decided || was.epoch != state.epoch)) restart(tMicros, "layout_changed")
             lap = ModelLap.of(graph, decided)
             epoch++
             lastMeters = null
@@ -139,8 +157,27 @@ class ModelCoach(
         }
     }
 
+    /**
+     * The car left the venue with the layout still decided (FBBD-525): the open task is dropped, as on
+     * any loss of the car's place, and this lap's drive with it; the passes, the laps counted and the
+     * changes given up on stay, so back on the same layout the model does not count from lap 1 again.
+     */
+    private fun pause(tMicros: Long) {
+        epoch++
+        task?.let { events += ModelEvent(tMicros, "invalidated id=${it.id} reason=layout_lost") }
+        events += ModelEvent(tMicros, "paused reason=off_venue laps=$laps")
+        task = null
+        attempts = 0
+        pending = null
+        cueGiven = false
+        held = false
+        lastMeters = null
+        clearSamples()
+    }
+
     /** Everything worked out so far is for a track, a day or a car that is no more: start again. */
     private fun restart(tMicros: Long, reason: String) {
+        away = null
         epoch++
         task?.let { events += ModelEvent(tMicros, "invalidated id=${it.id} reason=$reason") }
         if (task == null) events += ModelEvent(tMicros, "restart reason=$reason")

@@ -47,6 +47,22 @@ class ModelCoachTest {
     }
 
     @Test
+    fun offTheVenueAndBackOnTheSameLayoutKeepsThePasses() {
+        // FBBD-525 (Hungaroring sim drive): after a reset the model counted from lap 1 again.
+        val s = ModelSession()
+        val task = s.untilTask()
+        val before = s.texts("reason=too_few_passes").size
+        s.offVenue(30)
+        // The open task goes, as on any loss of the car's place; the passes stay.
+        assertTrue(s.texts("invalidated id=${task.id} reason=layout_lost").isNotEmpty(), s.events.joinToString("\n"))
+        assertTrue(s.texts("paused reason=off_venue").isNotEmpty(), s.events.joinToString("\n"))
+        s.laps(3)
+        assertTrue(s.texts("restart reason=").isEmpty(), s.events.joinToString("\n"))
+        assertEquals(before, s.texts("reason=too_few_passes").size, s.events.joinToString("\n"))
+        assertNotNull(s.coach.task, s.events.joinToString("\n"))
+    }
+
+    @Test
     fun aChangeNotMadeIsAskedThreeTimesThenLeft() {
         val s = ModelSession()
         val task = s.untilTask()
