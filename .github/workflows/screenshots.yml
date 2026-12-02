@@ -1,6 +1,6 @@
 name: Screenshots
 
-# Records the screenshot goldens (FBBD-62) of core-ui and feature-track with
+# Records the screenshot goldens (FBBD-62) of core-ui, feature-track and feature-analysis with
 # Roborazzi on a GitHub runner, the same machine type that verifies them in
 # ci.yml, so fonts and anti-aliasing match pixel for pixel.
 #
@@ -52,6 +52,7 @@ jobs:
           ./gradlew
           :core-ui:testDebugUnitTest --tests '*ScreenshotTest'
           :feature-track:testDebugUnitTest --tests '*ScreenshotTest'
+          :feature-analysis:testDebugUnitTest --tests '*ScreenshotTest'
           -Proborazzi.test.record=true --stacktrace
       - uses: actions/upload-artifact@v4
         with:
