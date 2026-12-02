@@ -127,6 +127,12 @@ object PolishPhrases : PhraseBook {
     override fun plan(turns: List<Int>, names: List<String?>): String =
         "Dzisiaj, " + turns.withIndex().joinToString(", ") { (i, n) -> turn(n, names.getOrNull(i)) }
 
+    /** "Teraz, Ósemka" (FBBD-505). */
+    override fun refocus(turns: List<Int>, names: List<String?>): String =
+        "Teraz, " + turns.withIndex().joinToString(", ") { (i, n) -> turn(n, names.getOrNull(i)) }
+
+    override fun refocusLine(turns: List<Int>): String = "Teraz: " + turns.joinToString(" \u00b7 ") { "T$it" }
+
     override fun planLine(turns: List<Int>, seconds: Double?): String =
         "Dzisiaj: " +
             (turns.map { "T$it" } + listOfNotNull(seconds?.let { "\u2248 ${oneDecimal(it, true)} s do znalezienia" }))

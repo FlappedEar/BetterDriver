@@ -124,6 +124,9 @@ object CueClips {
             // The out-lap plan (UI-174 A), of one corner and of several.
             book.plan(listOf(1)),
             book.plan((1..SamplePlanCorners).toList()),
+            // Corners that came into the focus (FBBD-505).
+            book.refocus(listOf(1)),
+            book.refocus((1..SamplePlanCorners).toList()),
             book.praise(corner, Praise.Worked),
             book.praise(corner, Praise.BestYet),
             book.lapTime(SampleLapMillis, best = true),

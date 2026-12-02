@@ -49,6 +49,18 @@ interface PhraseBook {
     /** Its coach line: "Today: T9 · T1 · T4 · ≈ 1.0 s to find"; [seconds] null when not known. */
     fun planLine(turns: List<Int>, seconds: Double?): String
 
+    /**
+     * The corners that came into the focus (FBBD-505): "Now, Turn 8"; "Now, turns 8 and 3". [names] as
+     * for [plan] (FBBD-503).
+     */
+    fun refocus(turns: List<Int>, names: List<String?>): String
+
+    /** [refocus] of corners none of which the driver named. */
+    fun refocus(turns: List<Int>): String = refocus(turns, emptyList())
+
+    /** Its coach line: "Now: T8 · T3". */
+    fun refocusLine(turns: List<Int>): String
+
     /** [cue] without its brake point, for a straight too short for the whole cue (FBBD-502); null if no shorter. */
     fun shortCorner(cue: Cue): String?
 
@@ -322,6 +334,12 @@ object Phrases : PhraseBook {
         else -> turns.mapIndexed { i, n -> names.getOrNull(i)?.takeIf { it.isNotBlank() } ?: "turn $n" }
             .let { "Today, " + it.dropLast(1).joinToString(", ") + " and " + it.last() }
     }
+
+    /** Said as the out-lap plan is, "Now" for "Today". */
+    override fun refocus(turns: List<Int>, names: List<String?>): String =
+        "Now" + plan(turns, names).removePrefix("Today")
+
+    override fun refocusLine(turns: List<Int>): String = "Now: " + turns.joinToString(" \u00b7 ") { "T$it" }
 
     override fun planLine(turns: List<Int>, seconds: Double?): String =
         "Today: " + (turns.map { "T$it" } + listOfNotNull(seconds?.let { "\u2248 ${oneDecimal(it, false)} s to find" }))
