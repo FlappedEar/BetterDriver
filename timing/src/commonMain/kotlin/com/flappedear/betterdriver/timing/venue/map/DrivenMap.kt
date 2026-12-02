@@ -124,8 +124,10 @@ private fun offsetsOf(
     for (p in dense(lap, options.stationMeters / 2)) {
         var best = at
         var bestD = dist(p, at)
-        for (k in -options.searchStations..options.searchStations) {
-            val i = (at + k + n) % n
+        // Never further than half the loop either way: a short loop is searched once round, not past itself.
+        val reach = minOf(options.searchStations, n / 2)
+        for (k in -reach..reach) {
+            val i = ((at + k) % n + n) % n
             val d = dist(p, i)
             if (d < bestD) {
                 best = i

@@ -68,6 +68,14 @@ class DrivenMapTest {
     }
 
     @Test
+    fun aLoopWithFewerStationsThanTheSearchReach() {
+        // 33 stations against a search reach of 40 either way (Codex review of #638).
+        val coarse = DrivenMapOptions(stationMeters = 30.0, smoothStations = 1, maxApartMeters = 40.0)
+        val laps = listOf(lap(0.0), lap(1.0), lap(-1.0))
+        assertNotNull(venueFromLaps("sim", "Sim", origin, lap(0.0), laps, source, coarse))
+    }
+
+    @Test
     fun tooFewLapsIsNoMap() {
         assertNull(venueFromLaps("sim", "Sim", origin, lap(0.0), listOf(lap(0.0), lap(1.0)), source))
         assertNull(venueFromLaps("sim", "Sim", origin, lap(0.0).take(20), List(5) { lap(0.0) }, source))
