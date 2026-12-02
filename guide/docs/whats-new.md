@@ -13,6 +13,10 @@ The full notes of every release are on
   **Video** tab in a session; the iPad laid out as an Android tablet, without **Drive**.
   See [iPhone and iPad](ios.md).
 
+## 1.39.0
+
+- Coach: a lap out of the pit lane gets no lap time, no "losing in Turn 1" and no cue result for its first slow corners; it starts a new stint for "best yet".
+
 ## 1.38.0
 
 - Learning coach: pick the next session's exercises on a session's **Summary** and see the result of a driven exercise there, with an optional question.
