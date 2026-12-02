@@ -87,6 +87,9 @@ private const val PraiseExpiryMicros = 15_000_000L
 /** A lap's time is said with the corner it lost most in only when that corner lost this much (FBBD-504). */
 private const val LostInMicros = 100_000L
 
+/** The share of a lap's gap to the best lap that one corner must explain to be named (FBBD-527). */
+private const val LostInShare = 0.5
+
 private const val MicrosPerMilli = 1_000L
 
 /** [CornerBook.cuedOnLap] of a corner not cued yet: far enough below any lap that it is always rested. */
@@ -759,6 +762,8 @@ class CueEngine(
 
     private var timedLaps = 0
     private var bestLapMicros: Long? = null
+    private var bestTraced: TracedLap? = null
+    private var bestPassesOn: Triple<CornerBook, Int, Map<Int, CornerPass>>? = null
     private var seq = 0
 
     /**
@@ -906,7 +911,7 @@ class CueEngine(
         val clean = lap.countsForBest
         val traced = laps.finished.lastOrNull { it.lap.number == lap.number }
         // Measured before the lap's passes become targets.
-        val lostIn = lostMostIn()
+        val lostIn = lostMostIn(lap)
         if (clean) {
             val was = book
             book = bookAfter(traced)?.also { if (it !== was) withRival(it) }
@@ -922,7 +927,7 @@ class CueEngine(
         if (!inPits) planPending = false
         val flying = !inPits && !outLap
         praises.onLapDone(!flying, cooled)
-        if (timed) onTimedLap(lap, now, say = flying, lostIn = lostIn)
+        if (timed) onTimedLap(lap, now, say = flying, lostIn = lostIn, traced = traced)
         refocus = refocusAfter(lap.number, timed && flying && !cooled)
         cursor = book?.map?.cursor()
         meters = book?.map?.meters(laps.timer.lapNumber).orEmpty()
@@ -973,32 +978,48 @@ class CueEngine(
     }
 
     /**
-     * The corner the lap just driven lost most time in (FBBD-504): its pass
-     * slowest against the corner's fastest one until then, by at least [LostInMicros]; null while
-     * learning, on a [wet] track, with corner cues off, or when no corner lost that much. A pass too weak to coach from
-     * is left out; one driven cooling down is not among the lap's passes.
+     * The corner the lap just driven, [lap], lost most time in (FBBD-504): its pass slowest against
+     * the same corner on the best lap, the lap its gap is said to (FBBD-527), by at least [LostInMicros]
+     * and by at least [LostInShare] of the lap's whole gap, so the corner named is where the lap's time
+     * went. Null while learning, on a [wet] track, with corner cues off, on a new best, or when no
+     * corner explains the gap: a loss spread over the lap, or one in a pass too weak to coach from
+     * (a spin, a gap in positions) or driven cooling down, names no other corner instead.
      */
-    private fun lostMostIn(): Corner? {
+    @Suppress("ReturnCount") // Each early return names no corner.
+    private fun lostMostIn(lap: Lap): Corner? {
         val b = book
         // A wet track (FBBD-403): the dry targets say nothing about where this lap lost time.
         val coaching = settings.verbosity >= Verbosity.Focus && timedLaps >= learningLaps
         if (b == null || wet || !coaching) return null
+        val gap = bestLapMicros?.let { lap.timeMicros - it }?.takeIf { it > 0 } ?: return null
+        val onBest = bestLapPasses(b) ?: return null
         val worst = lapPasses.filterNot { it.unusable() }.mapNotNull { pass ->
-            val fastest = b.targets.getOrNull(pass.corner - 1)?.takeIf { it !== pass }
-            fastest?.let { pass to pass.timeMicros - it.timeMicros }
-        }.maxByOrNull { it.second }?.takeIf { it.second >= LostInMicros }
-        return worst?.let { b.map.corners.getOrNull(it.first.corner - 1) }
+            onBest[pass.corner]?.takeIf { !it.unusable() }?.let { pass to pass.timeMicros - it.timeMicros }
+        }.maxByOrNull { it.second } ?: return null
+        val enough = worst.second >= LostInMicros && worst.second >= (gap * LostInShare).toLong()
+        return if (enough) b.map.corners.getOrNull(worst.first.corner - 1) else null
+    }
+
+    /** The best lap's passes on [b]'s corners, by corner number; null before a best lap with a trace. */
+    private fun bestLapPasses(b: CornerBook): Map<Int, CornerPass>? = bestTraced?.let { traced ->
+        bestPassesOn?.takeIf { it.first === b && it.second == traced.lap.number }?.third
+            ?: b.map.passes(traced.trace, traced.lap.number).associateBy { it.corner }
+                .also { bestPassesOn = Triple(b, traced.lap.number, it) }
     }
 
     /**
      * A timed lap is done; its time is said if [say] (not after an in-lap). A new best is said as its
      * time; any other lap as its gap to the best and the corner it lost most in, [lostIn] (FBBD-504).
      */
-    private fun onTimedLap(lap: Lap, now: Long, say: Boolean, lostIn: Corner?) {
+    private fun onTimedLap(lap: Lap, now: Long, say: Boolean, lostIn: Corner?, traced: TracedLap?) {
         timedLaps++
         val best = bestLapMicros
         val isBest = !lap.gnssGap && (best == null || lap.timeMicros < best)
-        if (isBest) bestLapMicros = lap.timeMicros
+        if (isBest) {
+            bestLapMicros = lap.timeMicros
+            // The best lap's trace, to measure the next laps' corners against (FBBD-527).
+            bestTraced = traced
+        }
         val behind = best?.let { lap.timeMicros - it }?.takeIf { !isBest && it >= 0 }
         if (say && settings.verbosity >= Verbosity.LapTimes) {
             pendingLap =

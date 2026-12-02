@@ -38,7 +38,7 @@ hear the change alone ("Turn 3, brake 10 metres later").
 | Throttle | "Turn 1, throttle 5 metres after the apex" (needs OBD-II throttle) |
 | Steering (FR-S with CAN) | "front slid, slower in", "ran wide, turn in more", "one smooth turn", "rear stepped out, gentler throttle" |
 | Praise | "Turn 3, that worked" when you made the change and the corner got faster; "Turn 3, best yet" when it beat its fastest pass by 0.05 s or more. At most one per lap; "best yet" at most once per corner until you stop in the pits. |
-| Lap time | A new best lap: "Best lap, 1 32 point 4". Any other lap: how far off the best and, after the learning laps, the corner that lost most: "plus 3 tenths, losing in Turn 8" (Polish: "plus 3 dziesiąte, tracisz w Ósemce"). |
+| Lap time | A new best lap: "Best lap, 1 32 point 4". Any other lap: how far off the best and, after the learning laps, the corner that lost most against the best lap: "plus 3 tenths, losing in Turn 8" (Polish: "plus 3 dziesiąte, tracisz w Ósemce"). A corner is named only when it explains at least half of the gap; when the time went in a spin, a near stop or a corner driven off the pace, only the gap is said. |
 | Today's plan | On the out-lap, once: "Today, turns 9, 1 and 4". |
 
 When the straight is too short for the whole cue, you hear the change alone ("Turn 3, brake 10

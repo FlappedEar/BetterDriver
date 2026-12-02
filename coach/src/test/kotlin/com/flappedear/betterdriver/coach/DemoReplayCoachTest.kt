@@ -9,6 +9,7 @@ import com.flappedear.betterdriver.timing.live.toFix
 import com.flappedear.betterdriver.timing.track.TrackJson
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -87,7 +88,10 @@ class DemoReplayCoachTest {
         val times = cues.filter { it.kind == CueKind.LapTime }.map { it.text }
         val form = Regex("""Best lap, .+|level with best|plus \d+ (tenths?|seconds?)(, losing in Turn \d+)?""")
         assertTrue(times.all { form.matches(it) }, "lap times: $times")
-        assertTrue(times.any { "losing in Turn" in it }, "lap times: $times")
+        // Lap 8 lost 9.9 s in a near stop at Turn 4 (a pass too weak to coach from): no other corner
+        // is named for its 13 s (FBBD-527; it said "losing in Turn 5", 2.2 s, before).
+        val lap8 = cues.single { it.kind == CueKind.LapTime && it.lap == 8 }.text
+        assertEquals("plus 13 seconds", lap8, "lap times: $times")
     }
 
     private companion object {
