@@ -107,6 +107,7 @@ private fun LineSide(ui: LineUi, corner: LineCornerUi?, pick: (String?) -> Unit,
         } else if (corner.beyond != null) {
             BeyondDetail(corner, checkNotNull(corner.beyond)) { pick(null) }
             corner.gear?.let { GearLines(it) }
+            corner.chain?.let { ChainCard(it, Modifier.padding(top = 8.dp)) }
         } else {
             Text("‹ All corners", Modifier.clickable { pick(null) }.padding(vertical = 4.dp), color = accent)
             Row(verticalAlignment = Alignment.Bottom) {
@@ -128,6 +129,7 @@ private fun LineSide(ui: LineUi, corner: LineCornerUi?, pick: (String?) -> Unit,
             }
             corner.gear?.let { GearLines(it) }
             corner.wheel?.let { WheelChart(it, Modifier.padding(top = 8.dp)) }
+            corner.chain?.let { ChainCard(it, Modifier.padding(top = 8.dp)) }
         }
         Dim("Lines closer than 1.5 m are treated as the same line: the RaceBox repeats a line to about that.")
     }

@@ -178,6 +178,7 @@ private struct CornerCard: View {
                     }
                     .font(.body)
                 }
+                if let chain = corner.chain { ChainCard(chain: chain).padding(.top, 8) }
                 Text("Lines closer than 1.5 m are treated as the same line: the RaceBox repeats a line to about that.")
                     .font(.caption)
                     .foregroundStyle(Palette.onSurfaceVariant)
@@ -186,6 +187,148 @@ private struct CornerCard: View {
             .foregroundStyle(Palette.onBackground)
             .padding(20)
         }
+    }
+}
+
+/// Why the exit was slow (FBBD-518), as Android's ChainCard: the typical lap's steps top to bottom
+/// (UI-331 A), orange where the time starts to go and red what follows, both speeds (UI-332 B), the
+/// time per stretch.
+private struct ChainCard: View {
+    let chain: LineChain
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(chain.title.uppercased())
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Palette.onSurfaceVariant)
+                Spacer()
+                Text("\(chain.gain) s per lap").font(.body.weight(.bold).monospacedDigit()).foregroundStyle(Palette.warning)
+            }
+            dim(chain.subtitle)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(chain.steps.enumerated()), id: \.offset) { i, step in
+                    ChainStepRow(step: step, last: i == chain.steps.count - 1)
+                }
+            }
+            if let note = chain.note { dim(note) }
+            dim(chain.key)
+            ChainSpeedChart(chain: chain).frame(height: 110)
+            ZStack(alignment: .topLeading) {
+                Color.clear.frame(height: 14)
+                GeometryReader { g in
+                    ForEach(chain.marks, id: \.self) { m in
+                        Text(m.letter)
+                            .font(.caption2)
+                            .foregroundStyle(Palette.onSurfaceVariant)
+                            .position(x: min(max(6, g.size.width * m.meters / chain.meters), g.size.width - 6), y: 7)
+                    }
+                }
+            }
+            .frame(height: 14)
+            dim(chain.chartKey)
+            if !chain.stretches.isEmpty {
+                HStack(spacing: 4) {
+                    ForEach(chain.stretches, id: \.self) { st in
+                        VStack(alignment: .leading, spacing: 2) {
+                            dim(st.title)
+                            Text((st.seconds < 0 ? "−" : "+") + String(format: "%.2f s", abs(st.seconds)))
+                                .font(.body.weight(.bold).monospacedDigit())
+                                .foregroundStyle(st.seconds < 0 ? Palette.gain : Palette.onBackground)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(Palette.surfaceVariant, in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("lineChain")
+    }
+
+    private func dim(_ text: String) -> some View {
+        Text(text).font(.footnote).foregroundStyle(Palette.onSurfaceVariant)
+    }
+}
+
+private func chainColor(_ role: ChainStepRole) -> Color {
+    switch role {
+    case .origin: return Palette.warning
+    case .follows: return Palette.loss
+    case .same: return Palette.onSurfaceVariant
+    }
+}
+
+private struct ChainStepRow: View {
+    let step: LineChainStep
+    let last: Bool
+
+    var body: some View {
+        let color = chainColor(step.role)
+        HStack(alignment: .top, spacing: 10) {
+            VStack(spacing: 0) {
+                Circle()
+                    .strokeBorder(color, lineWidth: 2)
+                    .background(Circle().fill(step.role == .same ? Color.clear : color))
+                    .frame(width: 12, height: 12)
+                    .padding(.top, 4)
+                if !last { Rectangle().fill(Palette.outline).frame(width: 2, height: 26) }
+            }
+            .frame(width: 16)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(step.title)
+                        .font(step.role == .origin ? .body.weight(.bold) : .body.weight(.medium))
+                        .foregroundStyle(step.role == .same ? Palette.onSurfaceVariant : Palette.onBackground)
+                    if step.role != .same {
+                        Text("· " + (step.role == .origin ? "STARTS HERE" : "FOLLOWS"))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(color)
+                    }
+                }
+                Text(step.value).font(.footnote).foregroundStyle(Palette.onSurfaceVariant)
+            }
+            .padding(.bottom, 4)
+        }
+    }
+}
+
+/// Both speeds through the corner (UI-332 B): yours solid in the accent colour, the target dashed.
+private struct ChainSpeedChart: View {
+    let chain: LineChain
+
+    var body: some View {
+        Canvas { ctx, size in
+            let all = chain.yours + chain.target
+            guard all.count >= 2, let low = all.map(\.kmh).min(), let high = all.map(\.kmh).max() else { return }
+            let lo = low - 3, hi = high + 3
+            func x(_ m: Double) -> CGFloat { CGFloat(m / chain.meters) * size.width }
+            func y(_ v: Double) -> CGFloat { size.height - CGFloat((v - lo) / (hi - lo)) * size.height }
+            for m in chain.marks {
+                var p = Path()
+                p.move(to: CGPoint(x: x(m.meters), y: 0))
+                p.addLine(to: CGPoint(x: x(m.meters), y: size.height))
+                ctx.stroke(p, with: .color(Palette.outline), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+            }
+            if let b = chain.behind {
+                var p = Path()
+                p.move(to: CGPoint(x: x(b), y: 0))
+                p.addLine(to: CGPoint(x: x(b), y: size.height))
+                ctx.stroke(p, with: .color(Palette.warning), lineWidth: 2)
+            }
+            func line(_ dots: [LineChainSpeed]) -> Path {
+                var p = Path()
+                for (i, d) in dots.enumerated() {
+                    let pt = CGPoint(x: x(d.meters), y: y(d.kmh))
+                    if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+                }
+                return p
+            }
+            ctx.stroke(line(chain.target), with: .color(Palette.onSurfaceVariant), style: StrokeStyle(lineWidth: 2.2, dash: [5, 4]))
+            ctx.stroke(line(chain.yours), with: .color(Palette.accent), style: StrokeStyle(lineWidth: 2.2, lineJoin: .round))
+        }
+        .accessibilityIdentifier("lineChainChart")
     }
 }
 
