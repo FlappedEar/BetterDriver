@@ -3,6 +3,7 @@ package com.flappedear.betterdriver.coach
 import com.flappedear.betterdriver.analysis.line.DayPlanStore
 import com.flappedear.betterdriver.analysis.line.LinePlan
 import com.flappedear.betterdriver.analysis.line.LinePlanStore
+import com.flappedear.betterdriver.analysis.capability.Conditions
 import com.flappedear.betterdriver.analysis.weather.Surface
 import com.flappedear.betterdriver.analysis.weather.readWeather
 import com.flappedear.betterdriver.analysis.weather.surfaceAt
@@ -11,7 +12,20 @@ import com.flappedear.betterdriver.io.CoreFiles
 import com.flappedear.betterdriver.recorder.log.CoreLog
 import com.flappedear.betterdriver.recorder.log.logInfo
 import com.flappedear.betterdriver.recorder.log.logLine
+import com.flappedear.betterdriver.coach.model.ModelCoach
+import com.flappedear.betterdriver.coach.model.ModelJob
+import com.flappedear.betterdriver.coach.model.ModelOptions
+import com.flappedear.betterdriver.coach.model.ModelTask
+import com.flappedear.betterdriver.coach.model.OrthoFetch
+import com.flappedear.betterdriver.coach.model.mapVenue
+import com.flappedear.betterdriver.coach.model.SessionCar
+import com.flappedear.betterdriver.coach.model.runModelJob
+import com.flappedear.betterdriver.timing.geo.LocalFrame
 import com.flappedear.betterdriver.timing.track.Track
+import com.flappedear.betterdriver.timing.venue.VenuePackage
+import com.flappedear.betterdriver.timing.venue.VenueStore
+import kotlin.math.hypot
+import kotlin.math.max
 
 /** Where a coached session finds what the review keeps for the coach: one folder per store, as on Android. */
 class CoachFolders(
@@ -24,6 +38,8 @@ class CoachFolders(
     val lines: String,
     /** Each track day's plan (FBBD-315, DayPlanStore). */
     val days: String,
+    /** The venue maps the model line works on (FBBD-511, VenueStore); empty where there are none. */
+    val venues: String = "",
 ) {
     companion object {
         /** The folders under the app's coach folder [coachDir], as both apps keep them. */
@@ -33,6 +49,7 @@ class CoachFolders(
             CoreFiles.join(coachDir, "focus"),
             CoreFiles.join(coachDir, "lines"),
             CoreFiles.join(coachDir, "days"),
+            CoreFiles.join(coachDir, "venues"),
         )
     }
 }
@@ -112,6 +129,16 @@ class CoachRun(
     private val nowUtcMillis: () -> Long,
     private val post: (() -> Unit) -> Unit,
     private val report: (tMicros: Long, kind: String, text: String) -> Unit,
+    /**
+     * Runs work off the coach's thread, one piece after another: the model line's sums after each
+     * lap (FBBD-514). Null where the platform gives none: the model line then stays off.
+     */
+    private val background: (((() -> Unit)) -> Unit)? = null,
+    /**
+     * Fetches the aerial images a venue map is made from (FBBD-515). Null where the platform has
+     * none yet: the model line then runs only at a venue already on the device.
+     */
+    private val ortho: OrthoFetch? = null,
     /** Hears the coach line each time it changes. */
     private val onStatus: (CoachStatus) -> Unit = {},
 ) {
@@ -131,6 +158,9 @@ class CoachRun(
     private var timingPath = ""
 
     private var coach: CoachSession? = null
+
+    /** The model line's loop (FBBD-514), at a track whose venue map is on the device. */
+    private var model: ModelRun? = null
     private val stores = CoachStores(folders, sessionId)
 
     /** The coach line, for the track screen. */
@@ -189,6 +219,8 @@ class CoachRun(
             plan?.seconds.orEmpty(), exercise?.proposal, rival,
         )
         coach = c
+        model = coached?.let(::modelAt)
+        if (model == null && coached != null && reference != null) mapVenue(coached, reference)
         if (on) logStart(track, reference, focusPicks.size)
         reportWork(exercise, plan, focus?.takeIf { focusPicks.isNotEmpty() })
         updateStatus(c.status)
@@ -254,6 +286,7 @@ class CoachRun(
         if (now == surface) return
         surface = now
         c.conditions(wet = now != Surface.Dry)
+        model?.conditions(now, t)
         val air = weather.at(utc)?.airC?.let { fixed(it, 1) } ?: "na"
         report(t, CoachEvents.CONDITIONS, "surface=${now.text} air_c=$air")
         val cues = if (now == Surface.Dry) "corner cues on" else "lap times only"
@@ -271,6 +304,7 @@ class CoachRun(
             voice.say(text, Sound(ask))
         }
         for (e in out.events) report(e.tMicros, e.kind, e.text)
+        model?.fix(fix, voiceFree = !voice.speaking)
         // At most one cue per fix; its sound start is logged against its number (FBBD-183).
         asked?.seq = out.events.firstOrNull { it.kind == CoachEvents.CUE }
             ?.let { CoachEvents.parseCue(it.tMicros, it.text)?.seq }
@@ -281,6 +315,64 @@ class CoachRun(
     fun failed(e: Throwable) {
         logLine(CoreLog.LevelWarn, Tag, "coach failed", e)
         report(now(), CoachEvents.PROBLEM, "error $e")
+    }
+
+    /**
+     * The model line at [track] (FBBD-514): started when a venue map of the place is on the device
+     * and the platform gives a worker. It observes: every decision goes to the session's record as
+     * a [CoachEvents.MODEL] event and nothing is said, until real laps have shown its advice holds.
+     */
+    private fun modelAt(track: Track): ModelRun? {
+        val worker = background
+        val venue = if (worker == null || folders.venues.isEmpty()) null else venueAt(track)
+        if (worker == null || venue == null) return null
+        logInfo(Tag, "model line observing at ${track.name}: venue ${venue.id}, geometry ${venue.geometryVersion}")
+        val car = SessionCar(sessionId, nowUtcMillis()) { Conditions(surface ?: Surface.Dry, source = "weather") }
+        val speak = settings.modelVoice && on
+        val say = { task: ModelTask -> voice.say(task.words.said(settings.language), Unheard) }.takeIf { speak }
+        return ModelRun(venue, car, ModelThreads(worker, post, ::failed), say) { t, text ->
+            report(t, CoachEvents.MODEL, text)
+        }
+    }
+
+    /**
+     * No venue map of [track] is on the device yet: one is made on the worker from the national
+     * orthophoto around [reference]'s lap (FBBD-515) and kept, and the model line starts with it
+     * when it is ready, in this session or the next. Without a network nothing is kept and the
+     * next session tries again.
+     */
+    @Suppress("TooGenericExceptionCaught") // Whatever the making throws, the coach goes on without the map.
+    private fun mapVenue(track: Track, reference: CoachReference) {
+        val worker = background
+        val fetch = ortho
+        if (worker == null || fetch == null || folders.venues.isEmpty()) return
+        val utc = nowUtcMillis()
+        worker {
+            try {
+                val venue = mapVenue(track, reference, fetch, utc)
+                if (venue == null) {
+                    logInfo(Tag, "no venue map of ${track.name}: outside the orthophoto, not fetched or not readable")
+                } else {
+                    VenueStore(folders.venues).save(venue)
+                    logInfo(Tag, "venue map of ${track.name} made: ${venue.id}, ${venue.uncertain.size} unsure zones")
+                    post { if (model == null) model = modelAt(track) }
+                }
+            } catch (e: Exception) {
+                post { failed(e) }
+            }
+        }
+    }
+
+    /** The venue map nearest [track]'s middle, within the track's own reach; a store that cannot be read has none. */
+    private fun venueAt(track: Track): VenuePackage? = try {
+        val frame = LocalFrame(track.center)
+        VenueStore(folders.venues).all()
+            .map { it to frame.toXy(it.origin).let { p -> hypot(p.x, p.y) } }
+            .filter { it.second <= max(track.radiusMeters, VenueReachMeters) }
+            .minByOrNull { it.second }?.first
+    } catch (e: IllegalArgumentException) {
+        logLine(CoreLog.LevelWarn, Tag, "venue maps not read", e)
+        null
     }
 
     private fun updateStatus(s: CoachStatus) {
@@ -339,6 +431,65 @@ class CoachRun(
 
         /** How often the session's weather is read: it changes every 15 minutes at most. */
         const val WeatherReadMicros = 60_000_000L
+
+        /** A venue map belongs to a track whose middle is within this of the map's origin. */
+        const val VenueReachMeters = 2_000.0
+    }
+}
+
+/** Where the model line's sums run, how their answers come back to the coach's thread, and who hears of a failure. */
+private class ModelThreads(
+    val worker: (() -> Unit) -> Unit,
+    val post: (() -> Unit) -> Unit,
+    val failed: (Throwable) -> Unit,
+)
+
+/** The sound of a model cue: its start is not timed against a brake point, so nothing is logged for it. */
+private object Unheard : CueSound {
+    override fun started(start: CueSoundStart) = Unit
+
+    override fun ended(tMicros: Long, end: String) = Unit
+}
+
+/**
+ * The model line of one recording (FBBD-514): the loop on the coach's thread, its sums on [worker],
+ * each answer handed back through [post]. A sum that throws is handed to [failed] and never
+ * reaches the coach or the recording.
+ */
+private class ModelRun(
+    venue: VenuePackage,
+    private val car: SessionCar,
+    private val threads: ModelThreads,
+    private val say: ((ModelTask) -> Boolean)?,
+    private val record: (tMicros: Long, text: String) -> Unit,
+) {
+    private val options = ModelOptions()
+    private val coach: ModelCoach =
+        ModelCoach(venue, options, speak = say != null) { job -> threads.worker { work(job) } }
+
+    @Suppress("TooGenericExceptionCaught") // Whatever a sum throws, the coach goes on without its answer.
+    private fun work(job: ModelJob) {
+        try {
+            val answer = runModelJob(job, car, options)
+            threads.post { coach.deliver(answer) }
+        } catch (e: Exception) {
+            threads.post { threads.failed(e) }
+        }
+    }
+
+    fun fix(fix: CoachFix, voiceFree: Boolean) {
+        val out = coach.fix(fix.tMicros, fix.lat, fix.lon, fix.speedKmh?.let { it / KmhPerMps }, voiceFree)
+        for (e in out.events) record(e.tMicros, e.text)
+        val cue = out.cue ?: return
+        if (say?.invoke(cue.task) == false) record(cue.tMicros, "cue id=${cue.task.id} not_said: the voice took none")
+    }
+
+    fun conditions(surface: Surface, tMicros: Long) {
+        for (e in coach.conditions(surface.text, tMicros)) record(e.tMicros, e.text)
+    }
+
+    private companion object {
+        const val KmhPerMps = 3.6
     }
 }
 

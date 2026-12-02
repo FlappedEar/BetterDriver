@@ -175,6 +175,11 @@ data class CoachSettings(
     val language: CoachLanguage = CoachLanguage.English,
     /** Which text-to-speech voice says the cues, and how fast (FBBD-240). */
     val speech: Speech = Speech(),
+    /**
+     * The model line says its one change (FBBD-516). Off until it is validated on a real track:
+     * it then only records what it would have said. No screen sets it yet.
+     */
+    val modelVoice: Boolean = false,
 ) {
     init {
         require(audioDelayMillis in 0..MaxAudioDelayMillis) { "audio delay must be 0 to $MaxAudioDelayMillis ms" }

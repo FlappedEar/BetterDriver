@@ -17,6 +17,7 @@ object CoachSettingsFile {
     private const val KeyRate = "speechRate"
     private const val KeyPitch = "speechPitch"
     private const val KeyEngine = "ttsEngine"
+    private const val KeyModelVoice = "modelVoice"
 
     fun fromMap(p: Map<String, String>): CoachSettings {
         val d = CoachSettings()
@@ -36,6 +37,7 @@ object CoachSettingsFile {
                     ?.coerceIn(Speech.MinPitch, Speech.MaxPitch) ?: d.speech.pitch,
                 engine = p[KeyEngine]?.takeIf { it.isNotBlank() },
             ),
+            modelVoice = p[KeyModelVoice] == "true",
         )
     }
 
@@ -49,6 +51,7 @@ object CoachSettingsFile {
         settings.speech.engine?.let { put(KeyEngine, it) }
         put(KeyRate, settings.speech.rate.toString())
         put(KeyPitch, settings.speech.pitch.toString())
+        if (settings.modelVoice) put(KeyModelVoice, "true")
     }
 
     /** The settings in a file's bytes; unreadable bytes give the defaults. */
