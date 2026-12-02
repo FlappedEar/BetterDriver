@@ -237,19 +237,24 @@ fun cornerTakeaway(cornerId: String, name: String, passes: List<CornerPass>): Co
 private fun lessonOf(c: CornerTakeaway, kmh: Double?): TakeawayLesson {
     if (c.repeatedIncidents) return TakeawayLesson.NoIncidents
     val loss = c.cleanLossSeconds ?: 0.0
-    if (loss >= ChangeLossSeconds) {
-        val speed = c.speedGain
-        if (speed != null && kmh != null && speed * kmh >= SpeedDifferenceKmh) return TakeawayLesson.CarrySpeed
-        val later = c.brakingLater
-        if (later != null && later >= BrakingDifferenceMeters) return TakeawayLesson.BrakeLater
-        if (later != null && later <= -BrakingDifferenceMeters) return TakeawayLesson.BrakeEarlier
-    }
+    if (loss >= ChangeLossSeconds) changeOf(c, kmh)?.let { return it }
     val first = c.firstProblem
     if (first != null && c.recurred == false && c.best.lapIndex > first.lapIndex) return TakeawayLesson.OneOff
     if (loss >= LessonLossSeconds) return TakeawayLesson.RepeatBest
     // One incident with nothing after it to show it did not come back: still worth saying.
-    if (first != null && first.incident) return TakeawayLesson.NoIncidents
-    return TakeawayLesson.Steady
+    return if (first?.incident == true) TakeawayLesson.NoIncidents else TakeawayLesson.Steady
+}
+
+/** What the best pass did differently from the usual one: more speed, or another braking point; null for neither. */
+private fun changeOf(c: CornerTakeaway, kmh: Double?): TakeawayLesson? {
+    val speed = c.speedGain
+    val later = c.brakingLater
+    return when {
+        speed != null && kmh != null && speed * kmh >= SpeedDifferenceKmh -> TakeawayLesson.CarrySpeed
+        later != null && later >= BrakingDifferenceMeters -> TakeawayLesson.BrakeLater
+        later != null && later <= -BrakingDifferenceMeters -> TakeawayLesson.BrakeEarlier
+        else -> null
+    }
 }
 
 /** Km/h per one [unit] of speed; null for a unit not known. */

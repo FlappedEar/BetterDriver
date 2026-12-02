@@ -45,9 +45,8 @@ data class CoachedTakeaways(val drive: DriveTakeaways, val corners: List<Coached
             val passes = drive.corners.flatMap { k -> k.passes.map { k to it } }
             val placed = mutableMapOf<String, MutableList<CornerCue>>()
             var unplaced = 0
-            for (c in review.cues) {
-                val r = c.result
-                if (r == null || c.cue.kind != CueKind.Corner) continue
+            for (c in review.cues.filter { it.result != null && it.cue.kind == CueKind.Corner }) {
+                val r = c.result!!
                 val logged = results.filter { it.first == r && it.second >= c.cue.tMicros }.minOfOrNull { it.second }
                 val end = logged?.let { (it - originMicros) / MicrosPerSecond }
                 val match = end?.let { e ->
@@ -57,13 +56,13 @@ data class CoachedTakeaways(val drive: DriveTakeaways, val corners: List<Coached
                 }
                 if (match == null) {
                     unplaced++
-                    continue
+                } else {
+                    val (corner, after) = match
+                    val said = (c.cue.tMicros - originMicros) / MicrosPerSecond
+                    val before = corner.passes.filter { (it.exitTime ?: Double.MAX_VALUE) <= said }
+                        .maxByOrNull { it.exitTime!! }
+                    placed.getOrPut(corner.cornerId) { mutableListOf() } += CornerCue(c, before, after)
                 }
-                val (corner, after) = match
-                val said = (c.cue.tMicros - originMicros) / MicrosPerSecond
-                val before = corner.passes.filter { (it.exitTime ?: Double.MAX_VALUE) <= said }
-                    .maxByOrNull { it.exitTime!! }
-                placed.getOrPut(corner.cornerId) { mutableListOf() } += CornerCue(c, before, after)
             }
             val corners = drive.corners.map { CoachedCorner(it, placed[it.cornerId].orEmpty()) }
             return CoachedTakeaways(drive, corners, unplaced)
@@ -71,9 +70,9 @@ data class CoachedTakeaways(val drive: DriveTakeaways, val corners: List<Coached
 
         /** Seconds of pass [p] inside [start]..[end]; 0 for a pass without its times. */
         private fun overlap(p: TakeawayPass, start: Double, end: Double): Double {
-            val a = p.entryTime ?: return 0.0
-            val b = p.exitTime ?: return 0.0
-            return max(0.0, min(b, end) - max(a, start))
+            val a = p.entryTime
+            val b = p.exitTime
+            return if (a == null || b == null) 0.0 else max(0.0, min(b, end) - max(a, start))
         }
     }
 }
