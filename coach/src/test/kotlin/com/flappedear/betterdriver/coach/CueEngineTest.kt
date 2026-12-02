@@ -264,6 +264,33 @@ class CueEngineTest {
     }
 
     @Test
+    fun `the lost corner is measured against the best lap, not each corner's fastest pass`() {
+        // FBBD-527 (Hungaroring, "tracisz w Dziesiątce" when T1 lost the time): a slow lap with a very
+        // fast corner 3 sets corner 3's fastest pass; a later lap that loses only at corner 1 against
+        // the best lap named corner 3, slower than that one-off pass but level with the best lap.
+        val fast3Slow12 = SimCircuit.Pace(kmh = listOf(-15.0, -15.0, 12.0, 0.0))
+        val slow1 = SimCircuit.Pace(kmh = listOf(-10.0, 0.0, 0.0, 0.0))
+        val paces = listOf(steady, steady, steady, fast3Slow12, slow1, steady)
+        val run = run(CueEngine(track, CoachSettings(Verbosity.Full), reference()), sim.drive(paces))
+        val times = run.cues.filter { it.kind == CueKind.LapTime }.associate { it.lap to it.text }
+        assertTrue(Regex("""plus \d tenths?, losing in Turn 1""").matches(times.getValue(6)), "times: $times")
+        // A lap as fast as the best lost nothing: no corner named against corner 3's one-off pass.
+        assertEquals("level with best", times.getValue(7), "times: $times")
+    }
+
+    @Test
+    fun `a lap whose time went in a corner not coached from names no other corner`() {
+        // FBBD-527 (Hungaroring lap 5, "tracisz w Trójce" after T1 lost 4.4 s): the time went in a
+        // corner driven far off the pace, measured as cooling down (or a spin, a pass too weak to coach
+        // from); the small loss at corner 1 does not explain the gap, so only the gap is said.
+        val slow1Off3 = SimCircuit.Pace(kmh = listOf(-10.0, 0.0, -50.0, 0.0))
+        val paces = listOf(steady, steady, steady, steady, slow1Off3, steady)
+        val run = run(CueEngine(track, CoachSettings(Verbosity.Full), reference()), sim.drive(paces))
+        val times = run.cues.filter { it.kind == CueKind.LapTime }.associate { it.lap to it.text }
+        assertTrue(Regex("""plus \d+ seconds?""").matches(times.getValue(6)), "times: $times")
+    }
+
+    @Test
     fun `a lap time asked for too late is said at the next chance`() {
         val engine = CueEngine(track, CoachSettings(Verbosity.LapTimes), reference())
         val said = mutableListOf<Cue>()
