@@ -57,6 +57,22 @@ class DemoReplayCoachTest {
         assertTrue(9 in times && 16 in times, "lap times said for laps $times")
     }
 
+    @Test
+    fun `best yet at most once per corner in each stint`() {
+        // Stints start out of the pit lane on laps 6 and 13 (FBBD-504).
+        val bestYet = cues.filter { it.praise == Praise.BestYet }
+            .map { (if (it.lap < 6) 0 else if (it.lap < 13) 1 else 2) to it.corner }
+        assertTrue(bestYet.size == bestYet.toSet().size, "best yet (stint, corner): $bestYet")
+    }
+
+    @Test
+    fun `a lap time is a new best or the gap to it`() {
+        val times = cues.filter { it.kind == CueKind.LapTime }.map { it.text }
+        val form = Regex("""Best lap, .+|level with best|plus \d+ (tenths?|seconds?)(, losing in Turn \d+)?""")
+        assertTrue(times.all { form.matches(it) }, "lap times: $times")
+        assertTrue(times.any { "losing in Turn" in it }, "lap times: $times")
+    }
+
     private companion object {
         const val Minutes = 42L
     }

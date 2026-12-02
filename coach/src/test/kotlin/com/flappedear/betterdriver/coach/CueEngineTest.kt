@@ -10,6 +10,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+private fun cornerNo(n: Int) = Corner(n, 0.0, 0.0, 0.0, 0.0, Turn.Straight)
+
 class CueEngineTest {
     private val sim = SimCircuit()
     private val track = sim.track()
@@ -144,7 +146,10 @@ class CueEngineTest {
         val cue = polish.cues.single { it.kind == CueKind.Corner }
         val advice = assertIs<Advice.BrakeLater>(cue.advice)
         assertEquals("Dwójka, hamuj ${advice.meters} metrów później", cue.text)
-        val lapTime = Regex("""(Najlepsze okrążenie, )?(\d+, )?\d+, \d""")
+        // A new best is its time; any other lap its gap to the best (FBBD-504).
+        val lapTime = Regex(
+            """Najlepsze okrążenie, (\d+, )?\d+, \d|(plus \d+ \w+|równo z najlepszym)(, tracisz w .+)?""",
+        )
         polish.cues.filter { it.kind == CueKind.LapTime }.forEach { assertTrue(lapTime.matches(it.text), it.text) }
         assertTrue(polish.cues.all { CueClips.covers(it.text, PolishPhrases) }, polish.cues.joinToString { it.text })
         assertOutsideBrakingZones(drive, polish.cues, paces, 0, PolishPhrases)
@@ -215,6 +220,86 @@ class CueEngineTest {
         assertEquals(5, praise.single().lap)
         assertEquals(Praise.BestYet, praise.single().praise)
         assertOutsideBrakingZones(drive, run.cues, paces, 0)
+    }
+
+    @Test
+    fun `best yet is said once per corner in a stint`() {
+        val fast3 = SimCircuit.Pace(kmh = listOf(0.0, 0.0, 6.0, 0.0))
+        val faster3 = SimCircuit.Pace(kmh = listOf(0.0, 0.0, 12.0, 0.0))
+        val paces = listOf(steady, steady, steady, fast3, faster3, steady)
+        val drive = sim.drive(paces)
+        val run = run(CueEngine(track, CoachSettings(Verbosity.Full), reference()), drive)
+        val praise = run.cues.filter { it.kind == CueKind.Praise }
+        // Lap 6 beats lap 5 at corner 3 again, but corner 3 was said "best yet" already (FBBD-504).
+        assertEquals(listOf("Turn 3, best yet"), praise.map { it.text }, "cues: ${run.cues.map { it.text }}")
+        assertEquals(5, praise.single().lap)
+    }
+
+    @Test
+    fun `a lap slower than the best is said as its gap and the corner it lost most in`() {
+        val slow3 = SimCircuit.Pace(kmh = listOf(0.0, 0.0, -10.0, 0.0))
+        val paces = listOf(steady, steady, steady, steady, slow3, steady)
+        val drive = sim.drive(paces)
+        val run = run(CueEngine(track, CoachSettings(Verbosity.Full), reference()), drive)
+        val times = run.cues.filter { it.kind == CueKind.LapTime }.associate { it.lap to it.text }
+        // Timer lap 2 is the first timed lap: the best so far, said as its time.
+        assertTrue(times.getValue(2).startsWith("Best lap, "), "times: $times")
+        // The same pace again: level with the best, and no corner named while learning.
+        assertEquals("level with best", times.getValue(4), "times: $times")
+        // Timer lap 6 (pace 4) lost time at corner 3, after the learning laps.
+        assertTrue(
+            Regex("""plus \d tenths?, losing in Turn 3""").matches(times.getValue(6)),
+            "times: $times",
+        )
+        assertTrue(run.cues.all { CueClips.covers(it.text) }, run.cues.joinToString { it.text })
+        assertOutsideBrakingZones(drive, run.cues, paces, 0)
+        // On a wet track the dry targets name no corner either.
+        val wet = CueEngine(track, CoachSettings(Verbosity.Full), reference()).also { it.wet = true }
+        val wetTimes = run(wet, drive).cues.filter { it.kind == CueKind.LapTime }.associate { it.lap to it.text }
+        assertTrue(Regex("""plus \d tenths?""").matches(wetTimes.getValue(6)), "times: $wetTimes")
+        // With lap times only, no corner is named.
+        val quiet = run(CueEngine(track, CoachSettings(Verbosity.LapTimes), reference()), drive)
+        val quietTimes = quiet.cues.filter { it.kind == CueKind.LapTime }.associate { it.lap to it.text }
+        assertTrue(Regex("""plus \d tenths?""").matches(quietTimes.getValue(6)), "times: $quietTimes")
+    }
+
+    @Test
+    fun `a lap time asked for too late is said at the next chance`() {
+        val engine = CueEngine(track, CoachSettings(Verbosity.LapTimes), reference())
+        val said = mutableListOf<Cue>()
+        var dropped: Cue? = null
+        sim.drive(List(3) { steady }).fixes.forEach { f ->
+            engine.update(f).cues.forEach { cue ->
+                // The first lap time lands too late (a stalled phone): it is not heard.
+                if (dropped == null && cue.kind == CueKind.LapTime) {
+                    dropped = cue
+                    engine.unsaid(cue)
+                } else {
+                    said += cue
+                }
+            }
+        }
+        val first = assertNotNull(dropped)
+        val again = said.first { it.kind == CueKind.LapTime }
+        assertEquals(first.lap to first.text, again.lap to again.text)
+        assertTrue(again.tMicros > first.tMicros)
+    }
+
+    @Test
+    fun `lap gaps are said in tenths, then seconds`() {
+        assertEquals("level with best", Phrases.lapDelta(92_400, 40, null))
+        assertEquals("plus 1 tenth", Phrases.lapDelta(92_400, 60, null))
+        assertEquals("plus 3 tenths, losing in Turn 8", Phrases.lapDelta(92_400, 300, cornerNo(8)))
+        assertEquals("plus 1 second", Phrases.lapDelta(92_400, 960, null))
+        assertEquals("plus 2 seconds, losing in Turn 12", Phrases.lapDelta(92_400, 2_400, cornerNo(12)))
+        // A gap too big to say this way (a spin, traffic): the lap's time.
+        assertEquals("2 32 point 4", Phrases.lapDelta(152_400, 100_000, cornerNo(3)))
+        for (gap in 0L..30_000L step 50) {
+            for (turn in listOf(null, 1, 8, 15, 30)) {
+                val text = Phrases.lapDelta(92_400, gap, turn?.let(::cornerNo))
+                assertTrue(CueClips.covers(text), text)
+            }
+        }
     }
 
     @Test

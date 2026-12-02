@@ -8,6 +8,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+private fun cornerNo(n: Int) = Corner(n, 0.0, 0.0, 0.0, 0.0, Turn.Straight)
+
 class PolishPhrasesTest {
     private val corner = Corner(3, 0.0, 0.0, 0.0, 0.0, Turn.Left)
     private val pl = PolishPhrases
@@ -77,6 +79,29 @@ class PolishPhrasesTest {
         assertEquals("1, 32, 4", pl.lapTime(92_449, best = false))
         assertEquals("Najlepsze okrążenie, 2, 05, 0", pl.lapTime(124_960, best = true))
         assertEquals("58, 3", pl.lapTime(58_300, best = false))
+    }
+
+    @Test
+    fun `a lap slower than the best is its gap and where it lost time`() {
+        assertEquals("równo z najlepszym", pl.lapDelta(92_400, 20, null))
+        assertEquals("plus 1 dziesiąta", pl.lapDelta(92_400, 100, null))
+        assertEquals("plus 3 dziesiąte, tracisz w Ósemce", pl.lapDelta(92_400, 300, cornerNo(8)))
+        assertEquals("plus 5 dziesiątych, tracisz w Jedynce", pl.lapDelta(92_400, 520, cornerNo(1)))
+        assertEquals("plus 1 sekunda", pl.lapDelta(92_400, 1_200, null))
+        assertEquals("plus 3 sekundy, tracisz w zakręcie 11", pl.lapDelta(92_400, 3_000, cornerNo(11)))
+        assertEquals("plus 12 sekund", pl.lapDelta(92_400, 12_000, null))
+        assertEquals("plus 22 sekundy", pl.lapDelta(92_400, 22_000, null))
+        assertEquals("1, 32, 4", pl.lapDelta(92_400, 120_000, cornerNo(2)))
+        // A corner the driver named (FBBD-503) is said by its name.
+        val named = cornerNo(3).copy(name = "Remus")
+        assertEquals("plus 2 dziesiąte, tracisz w zakręcie Remus", pl.lapDelta(92_400, 200, named))
+        assertEquals("plus 2 tenths, losing in Remus", Phrases.lapDelta(92_400, 200, named))
+        for (gap in 0L..30_000L step 50) {
+            for (turn in listOf(null, 1, 8, 10, 11, 30)) {
+                val text = pl.lapDelta(92_400, gap, turn?.let(::cornerNo))
+                assertTrue(CueClips.covers(text, pl), text)
+            }
+        }
     }
 
     @Test

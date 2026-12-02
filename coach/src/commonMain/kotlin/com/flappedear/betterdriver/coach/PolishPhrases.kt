@@ -150,6 +150,36 @@ object PolishPhrases : PhraseBook {
         return if (best) "Najlepsze okrążenie, $time" else time
     }
 
+    /** "plus 3 dziesiąte, tracisz w Ósemce", "plus 1 sekunda", "równo z najlepszym" (FBBD-504). */
+    override fun lapDelta(lapMillis: Long, deltaMillis: Long, lostIn: Corner?): String {
+        val gap = when (val g = lapGap(deltaMillis)) {
+            null -> return lapTime(lapMillis, best = false)
+            LapGap.Level -> "równo z najlepszym"
+            is LapGap.Tenths -> "plus ${g.n} " + plural(g.n, "dziesiąta", "dziesiąte", "dziesiątych")
+            is LapGap.Seconds -> "plus ${g.n} " + plural(g.n, "sekunda", "sekundy", "sekund")
+        }
+        return if (lostIn == null) gap else "$gap, tracisz ${inTurn(lostIn)}"
+    }
+
+    /**
+     * "w Ósemce" for corners 1 to 10, "w zakręcie 11" from 11 on; a corner the driver named (FBBD-503)
+     * as "w zakręcie Remus", its name as given.
+     */
+    internal fun inTurn(corner: Corner): String {
+        val n = corner.label
+        val name = corner.name?.takeIf { it.isNotBlank() }
+        return when {
+            name != null -> "w zakręcie $name"
+            n in 1..TurnNamesIn.size -> "w ${TurnNamesIn[n - 1]}"
+            else -> "w zakręcie $n"
+        }
+    }
+
+    private val TurnNamesIn = listOf(
+        "Jedynce", "Dwójce", "Trójce", "Czwórce", "Piątce",
+        "Szóstce", "Siódemce", "Ósemce", "Dziewiątce", "Dziesiątce",
+    )
+
     /** 150 as "100" "50" ("sto pięćdziesiąt"), 200 as "200" ("dwieście"): the hundreds, then the rest. */
     override fun numberKeys(word: String): List<String> {
         val n = word.toIntOrNull()?.takeUnless { word.startsWith('0') }
@@ -171,13 +201,13 @@ object PolishPhrases : PhraseBook {
     )
 
     /** "metr", "metry" or "metrów" after [n]: 1 metr, 2 to 4 metry (not 12 to 14), else metrów. */
-    internal fun metres(n: Int?): String {
-        val m = n ?: return "metrów"
-        return when {
-            m == 1 -> "metr"
-            m % Ten in Few && m % Hundred !in Teens -> "metry"
-            else -> "metrów"
-        }
+    internal fun metres(n: Int?): String = n?.let { plural(it, "metr", "metry", "metrów") } ?: "metrów"
+
+    /** [one] for 1, [few] for 2 to 4 (not 12 to 14), else [many]: "1 metr", "3 metry", "5 metrów". */
+    private fun plural(n: Int, one: String, few: String, many: String): String = when {
+        n == 1 -> one
+        n % Ten in Few && n % Hundred !in Teens -> few
+        else -> many
     }
 
     /** "kilometr", "kilometry" or "kilometrów" after [n], as [metres]. */
