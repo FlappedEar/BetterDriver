@@ -109,6 +109,11 @@ internal class InLap {
         }
     }
 
+    /** Out of the pit lane past the line (FBBD-520): far below race pace before the lap's first corner. */
+    private fun outOfPitsAt(kmh: Double, along: Double, path: LapTrace) {
+        if (passesOnLap == 0 && kmh < path.speedAt(along) * PitLaneShare) outOfPits = true
+    }
+
     /** The car at [kmh] at [tMicros]; [along] the reference [path] while on a straight, else null. */
     fun update(tMicros: Long, kmh: Double, along: Double?, path: LapTrace?) {
         pitLaneBelowKmh?.let { if (kmh >= it) pitLaneBelowKmh = null }
@@ -116,8 +121,7 @@ internal class InLap {
             straight.clear()
             return
         }
-        // Out of the pit lane past the line (FBBD-520): far below race pace before the lap's first corner.
-        if (passesOnLap == 0 && kmh < path.speedAt(along) * PitLaneShare) outOfPits = true
+        outOfPitsAt(kmh, along, path)
         straight.addLast(Sample(tMicros, kmh, along))
         while (straight.size > 1 && tMicros - straight[1].tMicros >= LiftMicros) straight.removeFirst()
         val first = straight.first()

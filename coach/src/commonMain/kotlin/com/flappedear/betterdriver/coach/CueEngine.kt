@@ -918,9 +918,10 @@ class CueEngine(
         if (inPits) pendingLap = null
         // The out-lap is the first lap that ends on track: a session started in the pits crosses the line there first.
         if (!inPits) planPending = false
-        praises.onLapDone(inPits || outLap, cooled)
-        if (timed) onTimedLap(lap, now, say = !inPits && !outLap, lostIn = lostIn)
-        refocus = refocusAfter(lap.number, timed && !inPits && !outLap && !cooled)
+        val flying = !inPits && !outLap
+        praises.onLapDone(!flying, cooled)
+        if (timed) onTimedLap(lap, now, say = flying, lostIn = lostIn)
+        refocus = refocusAfter(lap.number, timed && flying && !cooled)
         cursor = book?.map?.cursor()
         meters = book?.map?.meters(laps.timer.lapNumber).orEmpty()
         meters.forEach { it.start(lap.endMicros, laps.speedKmh) }
