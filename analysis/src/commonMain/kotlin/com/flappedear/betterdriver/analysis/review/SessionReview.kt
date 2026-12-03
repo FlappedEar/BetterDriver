@@ -31,6 +31,8 @@ import com.flappedear.betterdriver.analysis.segments.flaggableCorners as corners
 import com.flappedear.betterdriver.analysis.summary.EarlierSessions
 import com.flappedear.betterdriver.analysis.summary.SessionProgress
 import com.flappedear.betterdriver.analysis.summary.progressAgainst
+import com.flappedear.betterdriver.analysis.takeaways.DriveTakeaways
+import com.flappedear.betterdriver.analysis.takeaways.driveTakeaways
 import com.flappedear.betterdriver.feature.analysis.AccelerationUi
 import com.flappedear.betterdriver.feature.analysis.AnalysisUi
 import com.flappedear.betterdriver.feature.analysis.CarUi
@@ -197,6 +199,12 @@ class ReviewedSession internal constructor(
      * exercises proposed after it (FBBD-418) and the result of the one worked on in it.
      */
     val learning: SessionLearning? get() = analysis?.let { sessionLearning(it) }
+
+    /**
+     * What to take away from the drive, corner by corner (FBBD-531): problems, whether they came back,
+     * the best pass and the one lesson; null without corners.
+     */
+    val takeaways: DriveTakeaways? by lazy { analysis?.let(::driveTakeaways) }
 
     /** When the session started, UTC; null when it was not read. */
     val startUtcMillis: Long? get() = data?.info?.startUtcMillis
