@@ -3,6 +3,8 @@ package com.flappedear.betterdriver.analysis.compare
 import com.flappedear.betterdriver.analysis.SessionAnalysis
 import com.flappedear.betterdriver.analysis.data.Aliases
 import com.flappedear.betterdriver.analysis.data.TelemetrySession
+import com.flappedear.betterdriver.analysis.optimal.CompositeLapIndex
+import com.flappedear.betterdriver.analysis.optimal.OptimalKind
 import com.flappedear.betterdriver.analysis.progress.DeltaTiming
 import com.flappedear.betterdriver.analysis.progress.ProgressSegment
 import com.flappedear.betterdriver.analysis.progress.computeTimedDeltaSeries
@@ -20,6 +22,8 @@ data class ChartPoint(val distanceMeters: Double, val value: Double)
  * Two laps of one session by distance on the session's axis (FBBD-102): [delta] is the other
  * lap's time minus the reference lap's (positive: the other lap is behind), [referenceSpeed] and
  * [otherSpeed] are km/h. Each list holds runs of continuous coverage; a GPS gap starts a new run.
+ * The reference is timed lap [referenceIndex], or, when [referenceKind] is set (FBBD-544,
+ * [compareToComposite]), that composite lap, with [referenceIndex] [CompositeLapIndex].
  */
 data class LapComparison(
     val referenceIndex: Int,
@@ -28,6 +32,7 @@ data class LapComparison(
     val delta: List<List<ChartPoint>>,
     val referenceSpeed: List<List<ChartPoint>>,
     val otherSpeed: List<List<ChartPoint>>,
+    val referenceKind: OptimalKind? = null,
 )
 
 /**

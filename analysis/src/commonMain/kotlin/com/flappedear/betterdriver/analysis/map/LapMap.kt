@@ -10,7 +10,12 @@ import com.flappedear.betterdriver.analysis.geo.GeoCoordinate
 import com.flappedear.betterdriver.analysis.geo.MetricPoint
 import com.flappedear.betterdriver.analysis.geo.hypot
 import com.flappedear.betterdriver.analysis.geo.projectCoordinate
+import com.flappedear.betterdriver.analysis.optimal.CompositeLapIndex
+import com.flappedear.betterdriver.analysis.optimal.OptimalKind
+import com.flappedear.betterdriver.analysis.optimal.compositeTrace
+import com.flappedear.betterdriver.analysis.optimal.optimalLap
 import com.flappedear.betterdriver.analysis.progress.ProgressAxis
+import com.flappedear.betterdriver.analysis.progress.ProgressSegment
 import com.flappedear.betterdriver.analysis.progress.nearestAxisIndex
 import com.flappedear.betterdriver.analysis.segments.TrackSegmentType
 import kotlin.math.max
@@ -66,7 +71,9 @@ data class MapCorner(
 /**
  * One lap of a session on the map (FBBD-149): its GPS line in runs (a GPS gap starts a new run),
  * the track outline (the session's axis, from its fastest lap) and its corners. [referenceIndex] is
- * the lap the time deltas are against, or null when the points have none. [closed]: the outline is
+ * the lap the time deltas are against, or null when the points have none; a comparison with a
+ * composite lap ([com.flappedear.betterdriver.analysis.compare.compareToComposite]) gives the
+ * deltas against it. [closed]: the outline is
  * a loop; on a point-to-point track (FBBD-155) it runs from the start to the finish.
  */
 data class LapMap(
@@ -77,6 +84,10 @@ data class LapMap(
     val outline: List<MetricPoint>,
     val corners: List<MapCorner>,
     val closed: Boolean = true,
+    /** Set when the line is a composite lap (FBBD-544, [compositeLapMap]); [lapIndex] is then [CompositeLapIndex]. */
+    val lapKind: OptimalKind? = null,
+    /** Set when the deltas are against a composite lap ([referenceIndex] [CompositeLapIndex]). */
+    val referenceKind: OptimalKind? = null,
 )
 
 /**
@@ -84,7 +95,6 @@ data class LapMap(
  * against another, each point carries the time delta and the time gained or lost per distance.
  * Null when the session has no axis or no positions.
  */
-@Suppress("ReturnCount", "CyclomaticComplexMethod", "NestedBlockDepth", "LoopWithTooManyJumpStatements")
 fun lapMap(
     analysis: SessionAnalysis,
     session: TelemetrySession,
@@ -92,10 +102,40 @@ fun lapMap(
     comparison: LapComparison? = null,
     maxPoints: Int = MaxMapPoints,
 ): LapMap? {
-    val axis = analysis.axis ?: return null
     val trace = analysis.traces.getOrNull(lapIndex) ?: return null
+    return mapOfTrace(analysis, session, trace, lapIndex, comparison?.takeIf { it.otherIndex == lapIndex }, maxPoints)
+}
+
+/**
+ * Composite lap [kind] of [analysis] on the map (FBBD-544): each part's line from the lap it comes
+ * from, read from [session], a new run at every joint and wherever that lap has a GPS gap, with
+ * its speed; no deltas. [LapMap.lapIndex] is [CompositeLapIndex] and [LapMap.lapKind] [kind]. Null
+ * when the session has no axis, no positions or no composite ([optimalLap] says why).
+ */
+fun compositeLapMap(
+    analysis: SessionAnalysis,
+    session: TelemetrySession,
+    kind: OptimalKind = OptimalKind.RealisticOptimal,
+    maxPoints: Int = MaxMapPoints,
+): LapMap? {
+    val trace = compositeTrace(analysis, kind).ifEmpty { return null }
+    return mapOfTrace(analysis, session, trace, CompositeLapIndex, null, maxPoints)?.copy(lapKind = kind)
+}
+
+/** The line of [trace] (lap [lapIndex]) on the map, with deltas from [compared] when given. */
+@Suppress(
+    "ReturnCount", "CyclomaticComplexMethod", "NestedBlockDepth", "LoopWithTooManyJumpStatements", "LongParameterList",
+)
+private fun mapOfTrace(
+    analysis: SessionAnalysis,
+    session: TelemetrySession,
+    trace: List<ProgressSegment>,
+    lapIndex: Int,
+    compared: LapComparison?,
+    maxPoints: Int,
+): LapMap? {
+    val axis = analysis.axis ?: return null
     if (session.channel(Aliases.LATITUDE) == null || session.channel(Aliases.LONGITUDE) == null) return null
-    val compared = comparison?.takeIf { it.otherIndex == lapIndex }
     val rates = compared?.let { deltaRates(it.delta) }.orEmpty()
     val total = trace.sumOf { it.samples.size }
     val stride = maxOf(1, (total + maxPoints - 1) / maxPoints)
@@ -133,6 +173,7 @@ fun lapMap(
         thin(axis.points, MaxOutlinePoints),
         mapCorners(analysis, axis),
         closed = axis.closed,
+        referenceKind = compared?.referenceKind,
     )
 }
 

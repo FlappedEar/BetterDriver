@@ -211,6 +211,14 @@ data class DriveTakeaways(val corners: List<CornerTakeaway>) {
 /**
  * The takeaways of [analysis]: every corner of its segments with a timed pass. Null without corners
  * (no track, or no lap to time them on).
+ *
+ * Reference pass (FBBD-544): each corner is judged against its fastest pass of the drive, whatever
+ * lap drove it, which is the raw theoretical best's piece of that corner
+ * ([com.flappedear.betterdriver.analysis.optimal.OptimalKind.RawTheoreticalBest]). It is not the
+ * realistic optimal's piece: that one is the pass from the lap the realistic optimal chose for the
+ * corner ([com.flappedear.betterdriver.analysis.optimal.compositeSectorTimes] gives its lap), which
+ * joins its neighbours compatibly and so can be slower than the fastest pass. A comparison against
+ * the realistic optimal would take that pass as the best; this one does not, and is unchanged.
  */
 fun driveTakeaways(analysis: SessionAnalysis): DriveTakeaways? {
     val corners = analysis.segments?.segments.orEmpty().filter { it.type == TrackSegmentType.Corner }
