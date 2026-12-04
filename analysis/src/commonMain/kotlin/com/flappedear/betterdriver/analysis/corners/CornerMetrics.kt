@@ -70,7 +70,8 @@ fun measureCornerLap(
         observation = observation.copy(
             brakingPointMeters = braking.brakingPointMeters,
             brakingProvenance = braking.provenance,
-            brakeReleaseMeters = braking.brakingDistanceMeters?.let { braking.brakingPointMeters + it },
+            brakeReleaseMeters = braking.brakingDistanceMeters?.takeIf { braking.releaseObserved }
+                ?.let { braking.brakingPointMeters + it },
             peakDecelerationG = braking.peakDeceleration?.takeIf { braking.decelerationUnit.isNotBlank() },
         )
         val peak = peakBrake(session, braking)
@@ -161,3 +162,10 @@ private fun peakBrake(session: TelemetrySession, braking: BrakingMetrics): Pair<
         else -> peak to "%"
     }
 }
+
+/**
+ * Whether the braking episode's end is a release the recording saw (FBBD-540): not cut off at the
+ * search window's end nor by a gap in the channel, where the end is only where the data stops.
+ */
+private val BrakingMetrics.releaseObserved: Boolean
+    get() = BrakingTruncatedAtWindowEnd !in limitations && BrakingInterruptedByGap !in limitations
