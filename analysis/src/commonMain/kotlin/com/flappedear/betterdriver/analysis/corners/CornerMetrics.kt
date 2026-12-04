@@ -10,6 +10,9 @@ package com.flappedear.betterdriver.analysis.corners
 import com.flappedear.betterdriver.analysis.data.Aliases
 import com.flappedear.betterdriver.analysis.data.Interpolation
 import com.flappedear.betterdriver.analysis.data.TelemetrySession
+import com.flappedear.betterdriver.analysis.data.declaredChannelUnit
+import com.flappedear.betterdriver.analysis.data.lowerBound
+import com.flappedear.betterdriver.analysis.data.upperBound
 import com.flappedear.betterdriver.analysis.geo.GeoCoordinate
 import com.flappedear.betterdriver.analysis.geo.projectCoordinate
 import com.flappedear.betterdriver.analysis.progress.ProgressAxis
@@ -59,6 +62,7 @@ fun measureCornerLap(
             minimumSpeed = speeds.minimum.value,
             exitSpeed = speeds.exit.value,
             speedUnit = speeds.unit,
+            entrySpeed = speeds.entry.value,
         )
     }
     val braking = computeBrakingMetrics(axis.lengthMeters, approved, segmentId, trace, session, lapStart, lapEnd)
@@ -66,7 +70,11 @@ fun measureCornerLap(
         observation = observation.copy(
             brakingPointMeters = braking.brakingPointMeters,
             brakingProvenance = braking.provenance,
+            brakeReleaseMeters = braking.brakingDistanceMeters?.let { braking.brakingPointMeters + it },
+            peakDecelerationG = braking.peakDeceleration?.takeIf { braking.decelerationUnit.isNotBlank() },
         )
+        val peak = peakBrake(session, braking)
+        if (peak != null) observation = observation.copy(peakBrake = peak.first, peakBrakeUnit = peak.second)
     }
     val exit = computeExitMetrics(axis.lengthMeters, approved, segmentId, trace, session, lapEnd)
     if (exit.valid && exit.pickup.progressMeters != null) {
@@ -118,4 +126,38 @@ fun measureCornerLap(
     }
     observation = observation.copy(entryLineOffsetMeters = offsetAt(start), exitLineOffsetMeters = offsetAt(end))
     return CornerLapMetrics(lapReference, speeds, braking, exit, observation)
+}
+
+/** A pedal channel declaring no unit reads 0..1 when it stays within this. */
+private const val FractionMaximum = 1.5
+private const val Percent = 100.0
+
+/**
+ * The highest brake channel reading over [braking]'s episode (FBBD-540) and its unit: a pedal
+ * without a unit in percent (a 0..1 pedal scaled), else the channel's own (bar, psi). Null without a
+ * brake channel or a braking point found from it, or with a gap in it over the episode.
+ */
+private fun peakBrake(session: TelemetrySession, braking: BrakingMetrics): Pair<Double, String>? {
+    val start = braking.brakingPointTime
+    val seconds = braking.brakingSeconds
+    if (braking.method != BrakingMethodMeasured || start == null) return null
+    if (seconds == null || seconds <= 0.0) return null
+    val name = session.aliases[Aliases.BRAKE].orEmpty()
+    val channel = session.channels[name] ?: return null
+    val times = channel.timestamps
+    val values = channel.values
+    var peak: Double? = null
+    for (i in lowerBound(times, start) until upperBound(times, start + seconds)) {
+        val v = values[i]
+        if (!v.isFinite()) return null
+        peak = if (peak == null) v else maxOf(peak, v)
+    }
+    peak ?: return null
+    val unit = declaredChannelUnit(session, name).trim()
+    return when {
+        unit.isNotEmpty() && unit != "%" -> peak to unit
+        // A 0..1 pedal: a press the onset found at 10 % never peaks this low on a 0..100 one.
+        unit.isEmpty() && peak <= FractionMaximum -> peak * Percent to "%"
+        else -> peak to "%"
+    }
 }

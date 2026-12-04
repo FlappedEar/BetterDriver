@@ -1,5 +1,7 @@
 package com.flappedear.betterdriver.coach
 
+import com.flappedear.betterdriver.analysis.focus.scaledThreshold
+import com.flappedear.betterdriver.analysis.focus.speedToExplain
 import com.flappedear.betterdriver.timing.gear.Gearbox
 import com.flappedear.betterdriver.timing.live.Lap
 import com.flappedear.betterdriver.timing.live.LapEvent
@@ -17,8 +19,14 @@ const val MinLossMicros = 50_000L
 /** Braking points closer than this to the target's are the same. */
 const val BrakeToleranceMeters = 8.0
 
-/** Minimum speeds closer than this to the target's are the same. */
+/** Minimum speeds closer than this to the target's are the same, whatever the pass lost. */
 const val SpeedToleranceKmh = 3.0
+
+/**
+ * One pass's minimum speed repeats to this (FBBD-540): a pass that lost little is asked for a speed
+ * difference down to it, by the threshold the lap analysis uses ([speedTolerance]).
+ */
+const val LiveSpeedFloorKmh = 2.0
 
 /** Never ask for more than this much later braking in one cue. */
 const val MaxBrakeLaterMeters = 20.0
@@ -1472,6 +1480,7 @@ fun advise(pass: CornerPass, target: CornerPass, corner: Corner? = null): Advice
     // A corner taken on a lift (FBBD-307) has no braking to move.
     val brake = if (corner?.braked == false) 0.0 else pass.brakeAt - target.brakeAt // Negative: braked earlier.
     val speed = pass.minKmh - target.minKmh
+    val slower = speedTolerance(pass, target)
     // A planned step beyond his best (FBBD-312) is asked for until half of it is driven, even when
     // shorter than the tolerance.
     val later = brakeLaterTolerance(target)
@@ -1480,17 +1489,34 @@ fun advise(pass: CornerPass, target: CornerPass, corner: Corner? = null): Advice
             val metres = maxOf(MetresStep, (min(-brake, MaxBrakeLaterMeters) / MetresStep).roundToInt() * MetresStep)
             Advice.BrakeLater(metres, at = corner?.let { metresBefore(it, pass.brakeAt + metres) })
         }
-        speed <= -SpeedToleranceKmh && brake >= BrakeToleranceMeters -> {
+        speed <= -slower && brake >= BrakeToleranceMeters -> {
             val metres = maxOf(MetresStep, (brake / MetresStep).roundToInt() * MetresStep)
             Advice.BrakeEarlier(metres, at = corner?.let { metresBefore(it, pass.brakeAt - metres) })
         }
-        speed <= -SpeedToleranceKmh -> {
+        speed <= -slower -> {
             val kmh = min(-speed, MaxCarryKmh).roundToInt()
             Advice.CarrySpeed(kmh, goalKmh = corner?.let { (pass.minKmh + kmh).roundToInt() })
         }
         else -> null
     }
 }
+
+/**
+ * How much slower at the apex than [target] [pass] may be before it is asked to carry more speed
+ * (FBBD-540): the shared threshold of the lap analysis ([scaledThreshold]), the difference that
+ * explains half of what the pass lost over the corner window, never below [LiveSpeedFloorKmh] (one
+ * pass repeats to that) nor above [SpeedToleranceKmh]. A pass that lost 0.1 s over a 7 s corner at
+ * 126 km/h is asked from 2 km/h, one that lost 0.4 s from 3 km/h.
+ */
+fun speedTolerance(pass: CornerPass, target: CornerPass): Double = scaledThreshold(
+    LiveSpeedFloorKmh,
+    SpeedToleranceKmh,
+    speedToExplain(
+        (pass.timeMicros - target.timeMicros) / MicrosPerSecond,
+        target.timeMicros / MicrosPerSecond,
+        target.minKmh,
+    ),
+)
 
 /**
  * How much earlier than [target] a pass may brake before it is asked to brake later: [BrakeToleranceMeters],

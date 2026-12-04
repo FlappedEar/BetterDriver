@@ -273,11 +273,14 @@ private fun shift(
     before: CornerRecord,
     after: CornerRecord,
     only: String? = null,
-): MetricShift? = if (metric == FocusMetric.BrakingPoint) {
-    val ways = listOfNotNull(only).ifEmpty { listOf(BrakingProvenanceMeasured, BrakingProvenanceInferred) }
-    ways.firstNotNullOfOrNull { brakingShift(it, direction, before, after) }
-} else {
-    speedShift(metric, direction, before, after)
+): MetricShift? = when (metric) {
+    FocusMetric.BrakingPoint -> {
+        val ways = listOfNotNull(only).ifEmpty { listOf(BrakingProvenanceMeasured, BrakingProvenanceInferred) }
+        ways.firstNotNullOfOrNull { brakingShift(it, direction, before, after) }
+    }
+    FocusMetric.MinimumSpeed, FocusMetric.ExitSpeed -> speedShift(metric, direction, before, after)
+    // The kinds of FBBD-540 are not kept per pass in the coaching record: their shift is not judged.
+    else -> null
 }
 
 /** How the braking point found by [provenance] moved, as [shift] says. */

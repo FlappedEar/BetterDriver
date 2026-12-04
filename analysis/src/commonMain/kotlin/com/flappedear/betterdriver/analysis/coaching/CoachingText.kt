@@ -95,6 +95,8 @@ private fun shiftPhrase(s: MetricShift): String {
         } else {
             "the exit speed stayed the same"
         }
+        // Not judged in the coaching history (FBBD-540): said by name only.
+        else -> "the ${OtherNames.getValue(s.metric)} ${if (s.moved) "changed" else "stayed the same"}"
     }
 }
 
@@ -106,8 +108,22 @@ private fun nowPhrase(s: MetricShift): String {
         FocusMetric.BrakingPoint -> "the braking point ${amount}${if (more) "later" else "earlier"}"
         FocusMetric.MinimumSpeed -> "the minimum speed ${amount}${if (more) "higher" else "lower"}"
         FocusMetric.ExitSpeed -> "the exit speed ${amount}${if (more) "higher" else "lower"}"
+        else -> "the ${OtherNames.getValue(s.metric)} ${if (more) "higher" else "lower"}"
     }
 }
+
+/** The names of the change kinds, for those the coaching history does not judge (FBBD-540). */
+private val OtherNames = mapOf(
+    FocusMetric.EntrySpeed to "entry speed",
+    FocusMetric.BrakeRelease to "brake release point",
+    FocusMetric.BrakePressure to "brake pressure",
+    FocusMetric.PeakDeceleration to "peak deceleration",
+    FocusMetric.Coasting to "coasting time",
+    FocusMetric.ThrottlePickup to "throttle point",
+    FocusMetric.BrakingPoint to "braking point",
+    FocusMetric.MinimumSpeed to "minimum speed",
+    FocusMetric.ExitSpeed to "exit speed",
+)
 
 /** "the median corner time improved by 0.18 s", or without its number when not precise. */
 private fun timePhrase(gain: Double, precise: Boolean): String = when {

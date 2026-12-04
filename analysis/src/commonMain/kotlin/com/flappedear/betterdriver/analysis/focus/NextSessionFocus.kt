@@ -37,11 +37,34 @@ enum class FocusRole(val code: String) {
     Secondary("secondary"),
 }
 
-/** What a focus asks to change at its corner. */
+/**
+ * What a focus asks to change at its corner. [code] is how it is stored and what the apps translate.
+ * The first three are those of FBBD-20; the rest came with FBBD-540, so a corner whose faster passes
+ * differ by less than a fixed threshold still names what to change.
+ */
 enum class FocusMetric(val code: String) {
+    /** Metres along the lap where the brake goes on; more is later. */
     BrakingPoint("brakingPoint"),
     MinimumSpeed("minimumSpeed"),
     ExitSpeed("exitSpeed"),
+
+    /** Speed at the corner's start; more carries more speed in. */
+    EntrySpeed("entrySpeed"),
+
+    /** Metres along the lap where the brake comes off; more trails the brake further in. */
+    BrakeRelease("brakeRelease"),
+
+    /** The highest brake pedal reading (pressure or pedal %), only with a brake channel; more is harder. */
+    BrakePressure("brakePressure"),
+
+    /** The highest deceleration while braking, g; more is harder. Only without a brake channel. */
+    PeakDeceleration("peakDeceleration"),
+
+    /** Seconds off both pedals through the corner; more rolls longer. */
+    Coasting("coasting"),
+
+    /** Metres along the lap where the throttle goes back on; more is later. */
+    ThrottlePickup("throttlePickup"),
 }
 
 /**
@@ -76,8 +99,10 @@ data class FocusChange(
  * (the median of the usable laps) leaves against the second fastest usable pass, a time the driver
  * has done on two laps at least ([cornerTimeAvailable]), and the time the focus area measured (the
  * best lap's gap, or the median repeated loss); null when neither is known.
- * [changes] compare the [fasterLaps] fastest usable passes with the [otherLaps] others.
- * [what] says it in words: with numbers at High confidence, without below.
+ * [changes] compare the [fasterLaps] fastest usable passes with the [otherLaps] others
+ * ([comparePasses], FBBD-540); when none, [noChange] says why (too few passes, or the same driving:
+ * the line) and [compared] what was alike. [what] says it in words: with numbers at High
+ * confidence, without below.
  */
 data class NextFocus(
     val role: FocusRole,
@@ -93,6 +118,10 @@ data class NextFocus(
     val fasterLaps: Int,
     val otherLaps: Int,
     val what: String,
+    /** Why [changes] is empty; null when it is not. */
+    val noChange: NoChangeReason? = null,
+    /** The metrics both groups had values for, in driving order. */
+    val compared: List<FocusMetric> = emptyList(),
 ) {
     val segmentId: String get() = area.segmentId
     val name: String get() = area.name
@@ -174,8 +203,14 @@ private fun focusOf(analysis: SessionAnalysis, c: Candidate, role: FocusRole): N
     val graded = c.graded
     val id = graded.area.segmentId
     val groups = passGroups(analysis, id)
-    val changes = groups?.let { cornerChanges(analysis, id, it) }.orEmpty()
-    val what = groups?.let { changeText(changes, it.faster.size, it.other.size, graded.confidence.level) }.orEmpty()
+    val comparison = groups?.let { cornerComparison(analysis, id, it) } ?: PassComparison.TooFew
+    val changes = comparison.changes
+    val level = graded.confidence.level
+    val what = if (changes.isEmpty()) {
+        noChangeText(comparison.noChange, comparison.compared, level)
+    } else {
+        groups?.let { changeText(changes, it.faster.size, it.other.size, level) }.orEmpty()
+    }
     return NextFocus(
         role = role,
         area = graded.area,
@@ -186,6 +221,8 @@ private fun focusOf(analysis: SessionAnalysis, c: Candidate, role: FocusRole): N
         fasterLaps = groups?.faster?.size ?: 0,
         otherLaps = groups?.other?.size ?: 0,
         what = what,
+        noChange = comparison.noChange,
+        compared = comparison.compared,
     )
 }
 

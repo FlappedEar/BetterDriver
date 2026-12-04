@@ -5,10 +5,7 @@ import com.flappedear.betterdriver.analysis.confidence.ConsistentLaps
 import com.flappedear.betterdriver.analysis.confidence.MinimumSupportingLaps
 import com.flappedear.betterdriver.analysis.confidence.segmentSeconds
 import com.flappedear.betterdriver.analysis.confidence.usableLaps
-import com.flappedear.betterdriver.analysis.corners.CornerLapObservation
-import com.flappedear.betterdriver.analysis.data.sameSpeedUnit
-import com.flappedear.betterdriver.recorder.Confidence
-import kotlin.math.abs
+import com.flappedear.betterdriver.analysis.driving.cornerCoasting
 import kotlin.math.max
 
 // The passes through a next-session focus corner (FBBD-20): the faster ones against the others, and
@@ -32,79 +29,70 @@ internal fun passGroups(analysis: SessionAnalysis, segmentId: String): PassGroup
 
 private const val FastShareDivisor = 3
 
-/** One pass through a corner: its lap index, what was observed there, and how far that lap can be trusted there. */
-private class Pass(val lap: Int, val observation: CornerLapObservation, val level: Confidence)
-
 /**
  * How the faster passes through [segmentId] differ from the others, where the difference is worth a
- * change. Each change may carry its number ([FocusChange.precise]) only when every input to it is
- * (FBBD-174, FBBD-177): its channel measured (not speeds calculated from positions, not a braking
- * point inferred from the speed or read from a brake channel of unknown or calculated origin), its
- * unit known, and every pass it uses graded High there.
+ * change ([comparePasses], FBBD-540): the thresholds scale with the time the faster passes gain there.
+ * Each change may carry its number ([FocusChange.precise]) only when every input to it is (FBBD-174,
+ * FBBD-177): its channel measured (not speeds calculated from positions, not a braking point inferred
+ * from the speed or read from a brake channel of unknown or calculated origin), its unit known, and
+ * every pass it uses graded High there.
  */
-internal fun cornerChanges(analysis: SessionAnalysis, segmentId: String, groups: PassGroups): List<FocusChange> {
-    val metrics = analysis.cornerMetrics[segmentId] ?: return emptyList()
-    fun passes(laps: List<Int>) = laps.mapNotNull { i ->
-        metrics.getOrNull(i)?.observation?.let { Pass(i, it, analysis.confidence.lap(segmentId, i).level) }
-    }
+internal fun cornerChanges(analysis: SessionAnalysis, segmentId: String, groups: PassGroups): List<FocusChange> =
+    cornerComparison(analysis, segmentId, groups).changes
+
+/** [cornerChanges] with why there is none and what was compared. */
+internal fun cornerComparison(analysis: SessionAnalysis, segmentId: String, groups: PassGroups): PassComparison {
+    fun passes(laps: List<Int>) = laps.mapNotNull { analysis.passValues(segmentId, it) }
     val faster = passes(groups.faster)
     val other = passes(groups.other)
-    val speedMeasured = analysis.provenance.speed?.measured != false
-    return listOfNotNull(
-        brakingChange(faster, other) { method -> analysis.provenance.braking(method)?.measured != false },
-        speedChange(FocusMetric.MinimumSpeed, faster, other, speedMeasured) { it.minimumSpeed },
-        speedChange(FocusMetric.ExitSpeed, faster, other, speedMeasured) { it.exitSpeed },
+    val gain = gainOf(faster, other)
+    return comparePasses(faster, other, gain, analysis.passProvenance())
+}
+
+/** The median time of [other] passes less that of [faster] ones; null without times on both. */
+internal fun gainOf(faster: List<PassValues>, other: List<PassValues>): Double? {
+    val f = faster.mapNotNull { it.seconds?.takeIf(Double::isFinite) }
+    val o = other.mapNotNull { it.seconds?.takeIf(Double::isFinite) }
+    return if (f.isEmpty() || o.isEmpty()) null else median(o) - median(f)
+}
+
+/**
+ * Lap [lapIndex]'s pass through [segmentId] as the comparison reads it; null when the corner was not
+ * measured on it.
+ */
+fun SessionAnalysis.passValues(segmentId: String, lapIndex: Int): PassValues? {
+    val m = cornerMetrics[segmentId]?.getOrNull(lapIndex) ?: return null
+    val o = m.observation
+    val coasting = cornerCoasting(segmentId, lapIndex)
+    return PassValues(
+        seconds = segmentSeconds(segmentId, lapIndex)?.takeIf { it.isFinite() },
+        brakingPointMeters = o.brakingPointMeters,
+        brakingProvenance = o.brakingProvenance,
+        brakeReleaseMeters = o.brakeReleaseMeters,
+        brakePressure = o.peakBrake,
+        brakePressureUnit = o.peakBrakeUnit,
+        peakDecelerationG = o.peakDecelerationG,
+        entrySpeed = o.entrySpeed,
+        minimumSpeed = o.minimumSpeed,
+        exitSpeed = o.exitSpeed,
+        speedUnit = o.speedUnit,
+        pickupMeters = o.pickupMeters,
+        pickupProvenance = o.pickupProvenance,
+        coastingSeconds = coasting?.seconds,
+        coastingProvenance = coasting?.provenance.orEmpty(),
+        confidence = confidence.lap(segmentId, lapIndex).level,
     )
 }
 
-/** The values of [passes] that [value] gives, finite, with the lowest confidence of the passes they come from. */
-private fun values(passes: List<Pass>, value: (CornerLapObservation) -> Double?): Pair<List<Double>, Confidence> {
-    val used = passes.mapNotNull { p -> value(p.observation)?.takeIf { it.isFinite() }?.let { it to p.level } }
-    return used.map { it.first } to Confidence.lowest(used.map { it.second })
-}
-
-/** Measured braking points when both groups have them, else inferred ones; never the two mixed. */
-private fun brakingChange(
-    faster: List<Pass>,
-    other: List<Pass>,
-    measuredBy: (method: String) -> Boolean,
-): FocusChange? {
-    for (provenance in listOf("measured", "inferred")) {
-        val point = { o: CornerLapObservation -> o.brakingPointMeters.takeIf { o.brakingProvenance == provenance } }
-        val (f, fLevel) = values(faster, point)
-        val (o, oLevel) = values(other, point)
-        // A median of one pass is no median: each group needs two at least.
-        if (f.size < MinimumSupportingLaps || o.size < MinimumSupportingLaps) continue
-        val change = FocusChange(
-            FocusMetric.BrakingPoint, median(o), median(f), "m", measuredBy(provenance), f.size, o.size,
-            minOf(fLevel, oLevel),
-        )
-        return change.takeIf { abs(it.delta) >= FocusChangeBrakingMeters }
-    }
-    return null
-}
-
-private fun speedChange(
-    metric: FocusMetric,
-    faster: List<Pass>,
-    other: List<Pass>,
-    measured: Boolean,
-    value: (CornerLapObservation) -> Double?,
-): FocusChange? {
-    val all = (faster + other).map { it.observation }
-    val unit = all.firstOrNull()?.speedUnit.orEmpty()
-    val (f, fLevel) = values(faster, value)
-    val (o, oLevel) = values(other, value)
-    // Speeds in different units are not one difference; each group needs two passes at least.
-    val comparable = all.all { sameSpeedUnit(it.speedUnit, unit) } &&
-        f.size >= MinimumSupportingLaps && o.size >= MinimumSupportingLaps
-    val change = if (comparable) {
-        FocusChange(metric, median(o), median(f), unit, measured, f.size, o.size, minOf(fLevel, oLevel))
-    } else {
-        null
-    }
-    return change?.takeIf { abs(it.delta) >= FocusChangeSpeedFraction * abs(it.other) && it.delta != 0.0 }
-}
+/** Which of [this]'s values are measured (FBBD-174), as the comparison needs it. */
+fun SessionAnalysis.passProvenance(): PassProvenance = PassProvenance(
+    speed = provenance.speed?.measured != false,
+    braking = { method -> provenance.braking(method)?.measured != false && method == "measured" },
+    pickup = { method -> provenance.pickup(method)?.measured != false && method == "measured" },
+    brakePressure = provenance.brake?.measured != false,
+    deceleration = provenance.acceleration?.measured != false,
+    coasting = { method -> method == "measured" },
+)
 
 internal fun median(values: List<Double>): Double {
     val s = values.sorted()

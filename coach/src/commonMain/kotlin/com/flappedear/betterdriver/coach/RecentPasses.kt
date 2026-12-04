@@ -76,8 +76,8 @@ fun stillNeeds(
     val speed = last.minKmh - target.minKmh
     return when (ask) {
         is Advice.BrakeLater -> losing && brake <= -brakeLaterTolerance(target)
-        is Advice.BrakeEarlier -> losing && brake >= BrakeToleranceMeters && speed <= -SpeedToleranceKmh
-        is Advice.CarrySpeed -> losing && speed <= -SpeedToleranceKmh
+        is Advice.BrakeEarlier -> losing && brake >= BrakeToleranceMeters && speed <= -speedTolerance(last, target)
+        is Advice.CarrySpeed -> losing && speed <= -speedTolerance(last, target)
         is Advice.Line -> lineChange(last, target, corner)?.let { it.sign == ask.tighterMeters.sign } == true
         is Advice.Throttle -> pickupChange(last, target)?.let { it.sign == ask.earlierMeters.sign } == true
         is Advice.Steer -> steerChange(last, target, corner).any { it::class == ask.what::class }
