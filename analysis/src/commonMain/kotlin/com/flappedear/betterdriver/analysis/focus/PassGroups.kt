@@ -91,7 +91,10 @@ fun SessionAnalysis.passProvenance(): PassProvenance = PassProvenance(
     pickup = { method -> provenance.pickup(method)?.measured != false && method == "measured" },
     brakePressure = provenance.brake?.measured != false,
     deceleration = provenance.acceleration?.measured != false,
-    coasting = { method -> method == "measured" },
+    // Off both pedals: measured only when both pedal channels are.
+    coasting = { method ->
+        method == "measured" && provenance.brake?.measured != false && provenance.throttle?.measured != false
+    },
 )
 
 internal fun median(values: List<Double>): Double {
