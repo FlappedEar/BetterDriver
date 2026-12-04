@@ -4,6 +4,16 @@ import com.flappedear.betterdriver.analysis.SessionAnalysis
 import com.flappedear.betterdriver.analysis.corners.CornerPass
 import com.flappedear.betterdriver.analysis.corners.cornerPasses
 import com.flappedear.betterdriver.analysis.data.normalizedSpeedUnit
+import com.flappedear.betterdriver.analysis.focus.FocusChange
+import com.flappedear.betterdriver.analysis.focus.FocusMetric
+import com.flappedear.betterdriver.analysis.focus.MaxCornerChanges
+import com.flappedear.betterdriver.analysis.focus.NoChangeReason
+import com.flappedear.betterdriver.analysis.focus.PassComparison
+import com.flappedear.betterdriver.analysis.focus.PassProvenance
+import com.flappedear.betterdriver.analysis.focus.PassValues
+import com.flappedear.betterdriver.analysis.focus.comparePasses
+import com.flappedear.betterdriver.analysis.focus.passProvenance
+import com.flappedear.betterdriver.analysis.focus.passValues
 import com.flappedear.betterdriver.analysis.segments.TrackSegmentType
 import kotlin.math.max
 
@@ -28,10 +38,16 @@ const val LessonLossSeconds = 0.1
 /** Above this the lesson says what to change, not only that a problem did not come back. */
 const val ChangeLossSeconds = 0.15
 
-/** The best pass's minimum speed this much above the usual one is how it was faster (km/h; mph scaled). */
+/**
+ * The best pass's minimum speed this much above the usual one was how it was faster (km/h; mph
+ * scaled). No longer used: the shared comparison's thresholds scale with the time (FBBD-540).
+ */
 const val SpeedDifferenceKmh = 2.0
 
-/** The best pass braking this many metres later or earlier than usual is how it was faster. */
+/**
+ * The best pass braking this many metres later or earlier than usual was how it was faster. No longer
+ * used (FBBD-540).
+ */
 const val BrakingDifferenceMeters = 5.0
 
 /** A corner's usual pass needs this many clean passes. */
@@ -85,10 +101,20 @@ enum class TakeawayLesson {
     /** The best pass braked earlier than usual. */
     BrakeEarlier,
 
+    /**
+     * The best pass differed from the usual one in another way the comparison names (FBBD-540): its
+     * [CornerTakeaway.changes] say what (speed in, brake release or pressure, coasting, throttle point,
+     * exit speed).
+     */
+    Change,
+
     /** The corner went wrong once and not again, and a later pass was the best: keep that version. */
     OneOff,
 
-    /** Time between the usual and the best pass with no single measured difference: drive it as the best. */
+    /**
+     * Time between the usual and the best pass with no single measured difference: drive it as the
+     * best. [CornerTakeaway.noChange] says why: the same driving (the line), or too few passes.
+     */
     RepeatBest,
 
     /** Nothing to take away: the passes are close to the best. */
@@ -97,7 +123,10 @@ enum class TakeawayLesson {
 
 /**
  * One corner of the drive: its timed [passes] in lap order, the [best] one, the usual (median) clean
- * pass ([typicalSeconds], [typicalMinimumSpeed], [typicalBrakingMeters]) and the [lesson].
+ * pass ([typicalSeconds], [typicalMinimumSpeed], [typicalBrakingMeters]) and the [lesson]. [changes]
+ * are how the best pass differed from the usual clean ones ([comparePasses], FBBD-540: the same
+ * comparison as the next-session focus and the live coach), at most [MaxCornerChanges] in driving
+ * order; when none, [noChange] says why and [compared] what was alike.
  */
 data class CornerTakeaway(
     val cornerId: String,
@@ -109,6 +138,9 @@ data class CornerTakeaway(
     val typicalMinimumSpeed: Double?,
     val typicalBrakingMeters: Double?,
     val lesson: TakeawayLesson,
+    val changes: List<FocusChange> = emptyList(),
+    val noChange: NoChangeReason? = null,
+    val compared: List<FocusMetric> = emptyList(),
 ) {
     val incidents: List<TakeawayPass> get() = passes.filter { it.incident }
 
@@ -183,12 +215,28 @@ data class DriveTakeaways(val corners: List<CornerTakeaway>) {
 fun driveTakeaways(analysis: SessionAnalysis): DriveTakeaways? {
     val corners = analysis.segments?.segments.orEmpty().filter { it.type == TrackSegmentType.Corner }
     if (corners.isEmpty()) return null
-    val made = corners.mapNotNull { c -> cornerTakeaway(c.id, c.name, cornerPasses(analysis, c.id)) }
+    val provenance = analysis.passProvenance()
+    val made = corners.mapNotNull { c ->
+        val passes = cornerPasses(analysis, c.id)
+        val values = passes.mapNotNull { p -> analysis.passValues(c.id, p.lapIndex)?.let { p.lapIndex to it } }.toMap()
+        cornerTakeaway(c.id, c.name, passes, values, provenance)
+    }
     return DriveTakeaways(made).takeIf { made.isNotEmpty() }
 }
 
-/** Corner [cornerId] ([name]) from its [passes] in any order; null without a timed pass. */
-fun cornerTakeaway(cornerId: String, name: String, passes: List<CornerPass>): CornerTakeaway? {
+/**
+ * Corner [cornerId] ([name]) from its [passes] in any order; null without a timed pass. [values] are
+ * the passes as the comparison reads them, by lap index ([passValues]); without them only the
+ * minimum speed and braking point of [passes] are compared.
+ */
+@Suppress("CyclomaticComplexMethod") // Grading the passes, the usual one and the comparison.
+fun cornerTakeaway(
+    cornerId: String,
+    name: String,
+    passes: List<CornerPass>,
+    values: Map<Int, PassValues> = emptyMap(),
+    provenance: PassProvenance = PassProvenance(),
+): CornerTakeaway? {
     val timed = passes.filter { it.seconds != null }.sortedBy { it.lapIndex }
     val bestSeconds = timed.minOfOrNull { it.seconds!! } ?: return null
     val unit = timed.firstOrNull { it.speedUnit.isNotBlank() }?.speedUnit.orEmpty()
@@ -230,29 +278,54 @@ fun cornerTakeaway(cornerId: String, name: String, passes: List<CornerPass>): Co
         typicalBrakingMeters = braking?.let { median(it.map { p -> p.brakingMeters!! }) },
         lesson = TakeawayLesson.Steady,
     )
-    return take.copy(lesson = lessonOf(take, kmh))
+    val comparison = if (typical == null) {
+        PassComparison.TooFew
+    } else {
+        fun valuesOf(p: TakeawayPass) = values[p.lapIndex]?.copy(seconds = p.seconds) ?: PassValues(
+            seconds = p.seconds,
+            // Metres before the entry, so more is earlier: along the lap, later is more.
+            brakingPointMeters = p.brakingMeters?.let { -it },
+            brakingProvenance = if (p.brakingInferred) "inferred" else "measured",
+            minimumSpeed = p.minimumSpeed,
+            speedUnit = unit,
+        )
+        val others = typical.filter { it.lapIndex != best.lapIndex }.map(::valuesOf)
+        comparePasses(
+            listOf(valuesOf(best)), others, take.cleanLossSeconds, provenance,
+            minimumFaster = 1, minimumOther = MinimumCleanPasses,
+        )
+    }
+    val compared = take.copy(
+        changes = comparison.changes,
+        noChange = comparison.noChange,
+        compared = comparison.compared,
+    )
+    return compared.copy(lesson = lessonOf(compared))
 }
 
 @Suppress("ReturnCount") // The lessons in order of what matters most.
-private fun lessonOf(c: CornerTakeaway, kmh: Double?): TakeawayLesson {
+private fun lessonOf(c: CornerTakeaway): TakeawayLesson {
     if (c.repeatedIncidents) return TakeawayLesson.NoIncidents
     val loss = c.cleanLossSeconds ?: 0.0
-    if (loss >= ChangeLossSeconds) changeOf(c, kmh)?.let { return it }
+    if (loss >= ChangeLossSeconds) changeOf(c)?.let { return it }
     val first = c.firstProblem
     if (first != null && c.recurred == false && c.best.lapIndex > first.lapIndex) return TakeawayLesson.OneOff
-    if (loss >= LessonLossSeconds) return TakeawayLesson.RepeatBest
+    if (loss >= LessonLossSeconds) return changeOf(c) ?: TakeawayLesson.RepeatBest
     // One incident with nothing after it to show it did not come back: still worth saying.
     return if (first?.incident == true) TakeawayLesson.NoIncidents else TakeawayLesson.Steady
 }
 
-/** What the best pass did differently from the usual one: more speed, or another braking point; null for neither. */
-private fun changeOf(c: CornerTakeaway, kmh: Double?): TakeawayLesson? {
-    val speed = c.speedGain
-    val later = c.brakingLater
+/**
+ * What the best pass did differently from the usual one ([CornerTakeaway.changes]): more minimum
+ * speed, another braking point, or another change; null for none.
+ */
+private fun changeOf(c: CornerTakeaway): TakeawayLesson? {
+    val speed = c.changes.firstOrNull { it.metric == FocusMetric.MinimumSpeed }
+    val braking = c.changes.firstOrNull { it.metric == FocusMetric.BrakingPoint }
     return when {
-        speed != null && kmh != null && speed * kmh >= SpeedDifferenceKmh -> TakeawayLesson.CarrySpeed
-        later != null && later >= BrakingDifferenceMeters -> TakeawayLesson.BrakeLater
-        later != null && later <= -BrakingDifferenceMeters -> TakeawayLesson.BrakeEarlier
+        speed != null && speed.delta > 0 -> TakeawayLesson.CarrySpeed
+        braking != null -> if (braking.delta > 0) TakeawayLesson.BrakeLater else TakeawayLesson.BrakeEarlier
+        c.changes.isNotEmpty() -> TakeawayLesson.Change
         else -> null
     }
 }

@@ -39,6 +39,15 @@ data class CornerLapObservation(
     val exitLineOffsetMeters: Double? = null,
     /** The recording's own accuracy at the apex. */
     val gpsAccuracyMeters: Double? = null,
+    /** Speed at the corner's start, in [speedUnit] (FBBD-540). */
+    val entrySpeed: Double? = null,
+    /** Where the braking episode ended (the brake came off), metres along the lap, with [brakingProvenance]. */
+    val brakeReleaseMeters: Double? = null,
+    /** The highest brake channel reading of the braking episode, in [peakBrakeUnit]; null without a brake channel. */
+    val peakBrake: Double? = null,
+    val peakBrakeUnit: String = "",
+    /** The highest deceleration of the braking episode, g. */
+    val peakDecelerationG: Double? = null,
 )
 
 /** How repeatable one corner is. */
