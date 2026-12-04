@@ -168,6 +168,13 @@ val DrivingOrder: List<FocusMetric> = listOf(
  * median (FBBD-177), so both are [MinimumSupportingLaps] for the next-session focus; the drive's best
  * pass against its usual one takes [minimumFaster] 1, and the live coach one pass against its target.
  * [gainSeconds] is the time the faster passes gain (null: the fixed thresholds of before).
+ *
+ * Which passes are [faster] is the caller's choice (FBBD-544): the next-session focus and the
+ * takeaways take the corner's fastest passes, whichever laps drove them, so a single best pass is
+ * the raw theoretical best's piece of the corner. To compare with the realistic optimal instead, a
+ * caller would pass the pass from the lap the realistic optimal chose for the corner
+ * ([com.flappedear.betterdriver.analysis.optimal.compositeSectorTimes]), whose joints with its
+ * neighbours were checked; no caller does yet.
  */
 // The groups, the time, the provenance and how much evidence each side needs; one block per metric,
 // in the order the corner is driven.
