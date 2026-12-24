@@ -5,14 +5,17 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** One spoken cue and, for a corner cue, the pass right after it; null until the corner was driven again. */
-data class ReviewedCue(val cue: Cue, val result: CoachEvents.Result?)
+data class ReviewedCue(val cue: Cue, val timedResult: CoachEvents.Result?) {
+    /** Only a pass with enough evidence can contribute a verdict or enter the success rate. */
+    val result: CoachEvents.Result? = timedResult?.takeIf { it.judged && cue.canJudgeSteering(it.after) }
+}
 
 /**
  * What the coach said in one session and what followed (FBBD-28, FBBD-99), read back from the
  * session's coach events. [problems] counts cues that could not be said (too late, or no voice).
  */
 data class CueReview(val cues: List<ReviewedCue>, val problems: Int) {
-    /** Corner cues with a pass after them. */
+    /** Corner cues whose execution could be judged. */
     val judged: Int get() = cues.count { it.result != null }
     val improved: Int get() = cues.count { it.result?.improved == true }
 
@@ -52,7 +55,7 @@ data class CueReview(val cues: List<ReviewedCue>, val problems: Int) {
                         }
                     CoachEvents.RESULT -> CoachEvents.parseResult(e.text)?.let { r ->
                         val i = latest.remove(r.seq) ?: return@let
-                        cues[i] = cues[i].copy(result = r)
+                        cues[i] = cues[i].copy(timedResult = r)
                     }
                     CoachEvents.PROBLEM -> unsaidSeq(e.text)?.let {
                         latest.remove(it)
@@ -98,10 +101,11 @@ fun ReviewedCue.outcome(): String? {
 
 @Suppress("ReturnCount", "CyclomaticComplexMethod") // One reading for each kind of advice.
 private fun ReviewedCue.cornerOutcome(words: ReviewWords): String? {
-    val r = result
+    val r = timedResult
     val before = cue.before
     if (r == null || before == null) return null
     val precise = cue.confidence.precise && r.confidence.precise
+    if (result == null) return "${cue.noSteeringData} · ${timeChange(r.gainMicros, precise, words)}"
     val target = cue.target
     val advice = cue.advice
     // The line, the throttle and two in one cue (FBBD-307) read as the coach line showed them (UI-173 A).

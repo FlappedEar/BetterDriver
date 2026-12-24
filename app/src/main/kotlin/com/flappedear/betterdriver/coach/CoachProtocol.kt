@@ -25,6 +25,7 @@ internal object CoachProtocol {
 
     const val SESSION = "session"
     const val START_NANOS = "startNanos"
+    const val STEERING_MODEL = "steeringModel"
     const val TRACK_ID = "trackId"
     const val T_US = "t"
     const val LAT = "lat"

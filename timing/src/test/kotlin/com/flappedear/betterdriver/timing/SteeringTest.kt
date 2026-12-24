@@ -5,6 +5,7 @@ package com.flappedear.betterdriver.timing
 import com.flappedear.betterdriver.timing.geo.Xy
 import com.flappedear.betterdriver.timing.steering.SteerAdvice
 import com.flappedear.betterdriver.timing.steering.SteerSample
+import com.flappedear.betterdriver.timing.steering.SteeringModel
 import com.flappedear.betterdriver.timing.steering.SteeringPass
 import com.flappedear.betterdriver.timing.steering.bends
 import com.flappedear.betterdriver.timing.steering.improvedSteering
@@ -44,7 +45,7 @@ class SteeringTest {
             }
             SteerSample(m.toDouble(), side * (w + extra(m)), bend?.invoke(m)?.times(side))
         }
-        return steeringPass(samples, left)
+        return steeringPass(samples, left, SteeringModel.Frs)
     }
 
     @Test

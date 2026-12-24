@@ -5,6 +5,7 @@ package com.flappedear.betterdriver.analysis.data
 import com.flappedear.betterdriver.analysis.geo.GeoCoordinate
 import com.flappedear.betterdriver.analysis.geo.wrapLongitudeDegrees
 import com.flappedear.betterdriver.recorder.Provenance
+import com.flappedear.betterdriver.timing.steering.SteeringModel
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -171,6 +172,7 @@ class TelemetrySession(
     val aliases: Map<String, String>,
     val timingGates: List<TimingGate> = emptyList(),
     val metadata: Map<String, String> = emptyMap(),
+    val steeringModel: SteeringModel? = null,
 ) {
     /** The channel named [name], or the channel an alias of that name points to. */
     fun channel(name: String): TelemetryChannel? = channels[aliases[name] ?: name]

@@ -473,7 +473,7 @@ private fun praiseFor(
 ): Cue? {
     val corner = b.map.corners.getOrNull(pass.corner - 1)
     val fastest = b.targets.getOrNull(pass.corner - 1)
-    val worked = result != null && result.improved && result.gainMicros > 0
+    val worked = result != null && result.execution == true && result.gainMicros > 0
     val best = fastest != null && fastest !== pass && fastest.timeMicros - pass.timeMicros >= MinLossMicros &&
         !bestYetSaid(pass.corner)
     val kind = when {
@@ -887,6 +887,7 @@ class CueEngine(
         if (along != null) {
             val reading = PassReading(
                 book?.map?.offset(position!!, along), laps.throttlePct, laps.steerDeg, position, laps.rpm,
+                fix.steeringModel,
             )
             for (m in meters) {
                 val pass = m.add(along, fix.tMicros, laps.speedKmh, laps.speedMeasured, reading)

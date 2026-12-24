@@ -2,6 +2,7 @@ package com.flappedear.betterdriver.analysis.line
 
 import com.flappedear.betterdriver.timing.geo.Xy
 import com.flappedear.betterdriver.timing.steering.SteerSample
+import com.flappedear.betterdriver.timing.steering.SteeringModel
 import com.flappedear.betterdriver.timing.steering.SteeringPass
 import com.flappedear.betterdriver.timing.steering.bends
 import com.flappedear.betterdriver.timing.steering.steeringPass
@@ -14,7 +15,12 @@ import com.flappedear.betterdriver.timing.steering.steeringPass
  * through the points around it, positions along the window unwrapped across the start/finish line
  * of a loop of [length] so they compare between passes.
  */
-internal fun steeringOf(line: List<LinePoint>, turnsLeft: Boolean, length: Double): SteeringPass? {
+internal fun steeringOf(
+    line: List<LinePoint>,
+    turnsLeft: Boolean,
+    length: Double,
+    model: SteeringModel? = null,
+): SteeringPass? {
     val points = line.filter { it.steerDeg != null }
     if (points.size < 2) return null
     val along = DoubleArray(points.size)
@@ -30,7 +36,7 @@ internal fun steeringOf(line: List<LinePoint>, turnsLeft: Boolean, length: Doubl
     for (i in 1 until xy.size) driven[i] = driven[i - 1] + (xy[i] - xy[i - 1]).length()
     val bends = bends(xy, driven)
     val samples = points.indices.map { SteerSample(start + along[it], points[it].steerDeg!!, bends[it]) }
-    return steeringPass(samples, turnsLeft)
+    return steeringPass(samples, turnsLeft, model)
 }
 
 /** The car's steering angle comes at about 50 Hz; a longer gap than this is the adapter losing it (FBBD-321). */

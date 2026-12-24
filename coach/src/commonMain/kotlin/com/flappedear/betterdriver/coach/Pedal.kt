@@ -3,6 +3,8 @@ package com.flappedear.betterdriver.coach
 import com.flappedear.betterdriver.recorder.ChannelDef
 import com.flappedear.betterdriver.recorder.SampleSet
 import com.flappedear.betterdriver.recorder.store.SessionData
+import com.flappedear.betterdriver.timing.steering.SteeringModel
+import com.flappedear.betterdriver.timing.steering.steeringModelFor
 
 // The driver's pedal for the coach (FBBD-307): where the throttle goes back on in a corner cannot be
 // read from the speed (the car still slows on a part throttle), so the coach takes it from OBD, as
@@ -56,7 +58,12 @@ const val MaxRpmAgeMicros = 1_000_000L
  * [pedal], the last steering wheel angle from [steering] (FBBD-321) and the last engine speed from
  * [rpm] (FBBD-326), each while recent.
  */
-class CoachFixReader(val pedal: Int?, val steering: Int? = null, val rpm: Int? = null) {
+class CoachFixReader(
+    val pedal: Int?,
+    val steering: Int? = null,
+    val rpm: Int? = null,
+    private val steeringModel: SteeringModel? = null,
+) {
     private val pedalValue = Latest(pedal)
     private val steeringValue = Latest(steering)
     private val rpmValue = Latest(rpm, MaxRpmAgeMicros)
@@ -71,6 +78,7 @@ class CoachFixReader(val pedal: Int?, val steering: Int? = null, val rpm: Int? =
             throttlePct = pedalValue.at(set.tMicros) ?: fix.throttlePct,
             steerDeg = steeringValue.at(set.tMicros) ?: fix.steerDeg,
             rpm = rpmValue.at(set.tMicros) ?: fix.rpm,
+            steeringModel = steeringModel,
         )
     }
 
@@ -95,6 +103,7 @@ class CoachFixReader(val pedal: Int?, val steering: Int? = null, val rpm: Int? =
 fun SessionData.coachFixes(): Sequence<CoachFix> {
     val reader = CoachFixReader(
         pedalChannelId(channels.values), steeringChannelId(channels.values), rpmChannelId(channels.values),
+        steeringModelFor(info),
     )
     return sampleSets.asSequence().mapNotNull(reader::read)
 }

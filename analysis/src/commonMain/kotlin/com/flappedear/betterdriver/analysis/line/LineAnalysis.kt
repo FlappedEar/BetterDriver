@@ -366,7 +366,7 @@ internal class LineReader(
                 measured.observation.brakingPointMeters, slowest?.progressMeters,
                 slowest?.value?.let { kmh(it, measured.speeds.unit) }, measured.observation.pickupMeters,
                 measured.observation.lineOffsetMeters, line, source.id,
-                steeringOf(line, turnsLeft(k), axis.lengthMeters),
+                steeringOf(line, turnsLeft(k), axis.lengthMeters, source.session.steeringModel),
                 apexRpm,
                 laps[i].startTelemetryTime,
             )

@@ -18,6 +18,7 @@ import com.flappedear.betterdriver.recorder.store.SessionStore
 import com.flappedear.betterdriver.timing.geo.GeoPoint
 import com.flappedear.betterdriver.timing.geo.LocalFrame
 import com.flappedear.betterdriver.timing.steering.SteerAdvice
+import com.flappedear.betterdriver.timing.steering.SteeringModel
 import com.flappedear.betterdriver.timing.steering.bends
 import com.flappedear.betterdriver.timing.steering.wheelForBend
 import org.junit.jupiter.api.io.TempDir
@@ -35,7 +36,7 @@ private typealias Edit = (TelemetrySession, Double) -> Double
  * There are no FR-S track laps yet, and these were driven in another car without a steering channel,
  * so each session gets the wheel an FR-S would need for the path it drove: the bend of the measured
  * GNSS path through the FR-S's ratio and wheelbase, plus a fixed understeer of [UndersteerDegPerG].
- * That makes the push reading circular (the car model is the one the analysis assumes); what this
+ * That makes the push reading circular (the test supplies the same geometry to the analysis); what this
  * checks is the rest: every corner pass is read, a car that behaves the same on every lap gets no
  * push or correction advice from GNSS noise, and one pass where the front slid is found and named.
  * The first FR-S track session replaces this with the real wheel.
@@ -48,15 +49,15 @@ class SteeringRealTest {
 
     private class Day(val own: TelemetrySession, val others: List<LineSession>)
 
-    private fun day(edit: Edit? = null): Day {
+    private fun day(model: SteeringModel? = SteeringModel.Frs, edit: Edit? = null): Day {
         val store = SessionStore(File(tmp, "sessions-" + System.nanoTime()))
         val sessions = RealCorpus.JASTRZAB_DAY.map { name ->
             val id = RealCorpus.import(store, File(tmp, "staging"), name, listOf(track)).id
             name.substringAfter("2026-08-29-").take(4) to telemetrySessionOf(store.read(id), track)
         }
-        val own = withSteering(sessions.single { it.first == "1606" }.second, edit)
+        val own = withSteering(sessions.single { it.first == "1606" }.second, edit, model)
         val others = sessions.filter { it.first != "1606" }.map { (time, s) ->
-            val steered = withSteering(s, null)
+            val steered = withSteering(s, null, model)
             LineSession(steered, deriveSourceLapSession(steered), time, "s$time")
         }
         return Day(own, others)
@@ -83,6 +84,16 @@ class SteeringRealTest {
         // A wheel worked out from a GNSS path is noisier than a real one, so this also bounds the noise.
         assertTrue(SteerAdvice.Smoother !in advice, "advice $advice")
         assertTrue(SteerAdvice.Oversteer !in advice, "advice $advice")
+    }
+
+    @Test
+    fun `a wheel channel without vehicle geometry still measures the hands and corner times`() {
+        val corners = line(day(model = null)).corners
+        val read = corners.mapNotNull { it.reference.steering }
+        assertTrue(read.isNotEmpty())
+        assertTrue(corners.all { it.reference.seconds > 0.0 })
+        assertTrue(read.all { it.peakDeg > 0.0 && it.pushDeg == null })
+        assertTrue(corners.none { SteerAdvice.Less in it.advice.steering })
     }
 
     @Test
@@ -124,7 +135,7 @@ class SteeringRealTest {
          * every GNSS fix: the wheel for the bend of the driven path and the lateral g it takes at that
          * speed, plus [edit] at each time.
          */
-        fun withSteering(session: TelemetrySession, edit: Edit?): TelemetrySession {
+        fun withSteering(session: TelemetrySession, edit: Edit?, model: SteeringModel?): TelemetrySession {
             val lat = assertNotNull(session.channel(Aliases.LATITUDE))
             val times = lat.timestamps.filter {
                 session.valueAt(Aliases.LATITUDE, it) != null &&
@@ -151,6 +162,7 @@ class SteeringRealTest {
             )
             return TelemetrySession(
                 session.channels + (channel.name to channel), session.aliases, session.timingGates, session.metadata,
+                steeringModel = model,
             )
         }
     }

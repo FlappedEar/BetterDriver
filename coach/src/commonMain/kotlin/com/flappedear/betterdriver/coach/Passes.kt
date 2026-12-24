@@ -3,6 +3,7 @@ package com.flappedear.betterdriver.coach
 import com.flappedear.betterdriver.timing.geo.Xy
 import com.flappedear.betterdriver.timing.live.DeltaReference
 import com.flappedear.betterdriver.timing.steering.SteerSample
+import com.flappedear.betterdriver.timing.steering.SteeringModel
 import com.flappedear.betterdriver.timing.steering.SteeringPass
 import com.flappedear.betterdriver.timing.steering.bends
 import com.flappedear.betterdriver.timing.steering.steeringPass
@@ -59,6 +60,7 @@ data class PassReading(
     val point: Xy? = null,
     /** The engine speed (FBBD-326). */
     val rpm: Double? = null,
+    val steeringModel: SteeringModel? = null,
 )
 
 /**
@@ -122,6 +124,7 @@ class CornerMap(val path: LapTrace, val corners: List<Corner>) {
             val reading = PassReading(
                 offset(trace.points[i], along), trace.throttlesPct?.get(i), trace.steersDeg?.get(i), trace.points[i],
                 trace.rpms?.get(i),
+                trace.steeringModel,
             )
             for (m in meters) {
                 m.add(along, trace.timesMicros[i], trace.speedsKmh[i], measured, reading)?.let { passes += it }
@@ -316,7 +319,8 @@ class PassMeter(
         for (i in 1 until points.size) along[i] = along[i - 1] + (points[i] - points[i - 1]).length()
         val bends = bends(points, along)
         val samples = read.indices.map { SteerSample(read[it].along, read[it].reading.steerDeg!!, bends[it]) }
-        return steeringPass(samples, corner.turn == Turn.Left)
+        val model = read.first().reading.steeringModel?.takeIf { m -> read.all { it.reading.steeringModel == m } }
+        return steeringPass(samples, corner.turn == Turn.Left, model)
     }
 
     /**

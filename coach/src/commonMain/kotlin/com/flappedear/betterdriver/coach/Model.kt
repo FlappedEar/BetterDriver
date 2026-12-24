@@ -3,6 +3,7 @@ package com.flappedear.betterdriver.coach
 import com.flappedear.betterdriver.recorder.Confidence
 import com.flappedear.betterdriver.timing.live.Fix
 import com.flappedear.betterdriver.timing.steering.SteerAdvice
+import com.flappedear.betterdriver.timing.steering.SteeringModel
 import com.flappedear.betterdriver.timing.steering.SteeringPass
 import kotlinx.serialization.Serializable
 
@@ -23,6 +24,8 @@ data class CoachFix(
     val steerDeg: Double? = null,
     /** The engine speed (FBBD-326); null without a recent one. */
     val rpm: Double? = null,
+    /** Geometry of this recording. A wheel angle alone carries no vehicle identity. */
+    val steeringModel: SteeringModel? = null,
 ) {
     fun toFix() = Fix(tMicros, lat, lon)
 }
@@ -385,7 +388,8 @@ data class Cue(
 }
 
 /**
- * The pass right after a corner cue (FBBD-28): [improved] says whether the driver moved the way the
+ * The pass right after a corner cue (FBBD-28). Use [execution] for a verdict. [improved] is the legacy bit
+ * recording whether the driver moved the way the
  * cue asked; [gainMicros] is the time gained across the corner window against [Cue.before]
  * (positive is faster). [confidence] is how far [after] itself can be trusted (FBBD-177): the
  * review gives the change in numbers only when it and the cue are both High.

@@ -22,6 +22,7 @@ import com.flappedear.betterdriver.recorder.accel.fitMount
 import com.flappedear.betterdriver.recorder.accel.fuseDirection
 import com.flappedear.betterdriver.recorder.log.logInfo
 import com.flappedear.betterdriver.recorder.store.SessionData
+import com.flappedear.betterdriver.timing.steering.steeringModelFor
 import com.flappedear.betterdriver.timing.track.Track
 import com.flappedear.betterdriver.timing.track.TrackLine
 import kotlin.math.abs
@@ -135,7 +136,7 @@ fun telemetrySessionOf(
         pit.entry?.let { gate(TimingGateType.PitEntry, "Pit entry", it) },
         pit.exit?.let { gate(TimingGateType.PitExit, "Pit exit", it) },
     )
-    return TelemetrySession(channels, aliases, gates)
+    return TelemetrySession(channels, aliases, gates, steeringModel = steeringModelFor(data.info))
 }
 
 /** One channel's samples as they are collected, in arrays that grow by half. */

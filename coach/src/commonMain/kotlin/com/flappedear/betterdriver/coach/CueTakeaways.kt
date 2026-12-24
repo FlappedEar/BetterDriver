@@ -45,8 +45,8 @@ data class CoachedTakeaways(val drive: DriveTakeaways, val corners: List<Coached
             val passes = drive.corners.flatMap { k -> k.passes.map { k to it } }
             val placed = mutableMapOf<String, MutableList<CornerCue>>()
             var unplaced = 0
-            for (c in review.cues.filter { it.result != null && it.cue.kind == CueKind.Corner }) {
-                val r = c.result!!
+            for (c in review.cues.filter { it.timedResult != null && it.cue.kind == CueKind.Corner }) {
+                val r = c.timedResult!!
                 val logged = results.filter { it.first == r && it.second >= c.cue.tMicros }.minOfOrNull { it.second }
                 val end = logged?.let { (it - originMicros) / MicrosPerSecond }
                 val match = end?.let { e ->

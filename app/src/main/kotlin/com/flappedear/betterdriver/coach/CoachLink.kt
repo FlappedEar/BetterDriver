@@ -15,6 +15,7 @@ import com.flappedear.betterdriver.recorder.SampleSet
 import com.flappedear.betterdriver.recorder.live.LiveFixAge
 import com.flappedear.betterdriver.recorder.log.DebugLog
 import com.flappedear.betterdriver.timing.live.SessionTiming
+import com.flappedear.betterdriver.timing.steering.SteeringModel
 import com.flappedear.betterdriver.timing.track.TrackDetection
 
 /**
@@ -26,6 +27,7 @@ import com.flappedear.betterdriver.timing.track.TrackDetection
  * [reportTo] is the recorder's messenger, where the coach sends events and its line. [fixAge] measures
  * how old the receiver's fixes are when they arrive (FBBD-229); each fix is sent with it.
  */
+@Suppress("LongParameterList")
 internal class CoachLink(
     private val context: Context,
     private val sessionId: String,
@@ -33,6 +35,7 @@ internal class CoachLink(
     private val timing: SessionTiming,
     private val reportTo: Messenger,
     private val fixAge: LiveFixAge? = null,
+    private val steeringModel: SteeringModel? = null,
 ) : RecorderListener {
 
     @Volatile
@@ -61,6 +64,7 @@ internal class CoachLink(
             send(m, CoachProtocol.MSG_SESSION) {
                 putString(CoachProtocol.SESSION, sessionId)
                 putLong(CoachProtocol.START_NANOS, startNanos)
+                steeringModel?.token()?.let { putString(CoachProtocol.STEERING_MODEL, it) }
             }
             coach = m
         }
@@ -109,6 +113,7 @@ internal class CoachLink(
         if (trackSentTo !== m) sendTrack(m)
         if (fix != null && trackSentTo === m && atSavedTrack) {
             send(m, CoachProtocol.MSG_FIX) {
+                putString(CoachProtocol.SESSION, sessionId)
                 putLong(CoachProtocol.T_US, fix.tMicros)
                 putDouble(CoachProtocol.LAT, fix.lat)
                 putDouble(CoachProtocol.LON, fix.lon)
@@ -124,6 +129,7 @@ internal class CoachLink(
     private fun sendTrack(m: Messenger) {
         val found = timing.detection ?: return
         send(m, CoachProtocol.MSG_TRACK) {
+            putString(CoachProtocol.SESSION, sessionId)
             (found as? TrackDetection.Saved)?.let { putString(CoachProtocol.TRACK_ID, it.track.id) }
         }
         atSavedTrack = found is TrackDetection.Saved

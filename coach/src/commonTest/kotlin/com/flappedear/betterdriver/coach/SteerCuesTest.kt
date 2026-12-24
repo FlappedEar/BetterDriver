@@ -2,14 +2,19 @@
 
 package com.flappedear.betterdriver.coach
 
+import com.flappedear.betterdriver.recorder.Confidence
 import com.flappedear.betterdriver.timing.steering.SteerAdvice
+import com.flappedear.betterdriver.timing.steering.SteeringModel
 import com.flappedear.betterdriver.timing.steering.SteeringPass
+import com.flappedear.betterdriver.timing.steering.SteeringSource
 import com.flappedear.betterdriver.timing.steering.wheelForBend
 import kotlin.math.PI
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -27,7 +32,7 @@ class SteerCuesTest {
         corrections: Int = 0,
         countersteer: Boolean = false,
         push: Double? = 40.0,
-    ) = SteeringPass(peak, 160.0, 140.0, unwindAt, corrections, countersteer, push)
+    ) = SteeringPass(peak, 160.0, 140.0, unwindAt, corrections, countersteer, push, SteeringModel.Frs)
 
     /** A pass of [left], 0.2 s slower than [target] unless said. */
     private fun pass(
@@ -161,6 +166,41 @@ class SteerCuesTest {
     }
 
     @Test
+    fun `a model survives logging and only comparable push measurements can judge Less`() {
+        val advice = Advice.Steer(SteerAdvice.Less)
+        val before = pass(steering = wheel(push = 60.0))
+        val cue = Cue(1, 0, 4, CueKind.Corner, "slower in", 2, advice, before, target)
+        val after = target.copy(lap = 5)
+        val event = CueResult(1, cue, after, improved(cue, before, after), 200_000, Confidence.HIGH)
+        val text = CoachEvents.cueText(cue)
+        val read = assertNotNull(CoachEvents.parseCue(0, text))
+        val result = assertNotNull(CoachEvents.parseResult(CoachEvents.resultText(event)))
+        assertEquals(true, event.execution)
+        assertEquals(true, ReviewedCue(read, result).result?.improved)
+        assertEquals(SteeringModel.Frs, result.after.steering?.model)
+
+        val badText = text.replace("target_model=", "target_model=broken")
+        val missing = assertNotNull(CoachEvents.parseCue(0, badText))
+        assertNull(missing.target?.steering?.pushDeg)
+        assertNull(ReviewedCue(missing, result).result)
+        val other = SteeringModel("different", 18.0, 3.0, SteeringSource.VerifiedProfile)
+        for (model in listOf(null, other)) {
+            val changed = event.copy(after = after.copy(steering = wheel().copy(model = model)))
+            assertNull(changed.execution)
+            val status = CoachLines(Phrases).result(changed)
+            assertFalse(status.praise)
+            assertFalse(status.dim)
+            val logged = assertNotNull(CoachEvents.parseResult(CoachEvents.resultText(changed)))
+            assertFalse(logged.judged)
+            val item = ReviewedCue(read, logged)
+            assertNull(item.result)
+            assertEquals(200_000L, item.timedResult?.gainMicros)
+            assertEquals(CueVerdictTone.Plain, item.card().tone)
+            assertEquals(0, CueReview(listOf(item), 0).judged)
+        }
+    }
+
+    @Test
     fun `live - the wheel through a corner where the front slid gets the cue`() {
         val sim = SimCircuit()
         val track = sim.track()
@@ -178,7 +218,7 @@ class SteerCuesTest {
             val apex = sim.apexes[1]
             val d = ((s % sim.length) + sim.length) % sim.length
             val extra = if (pace === slid && kotlin.math.abs(d - apex) <= 20.0) 30.0 else 0.0
-            f.copy(steerDeg = wheelForBend(bend) + 10.0 + extra)
+            f.copy(steerDeg = wheelForBend(bend) + 10.0 + extra, steeringModel = SteeringModel.Frs)
         }
         val earlier = List(3) { steady }
         val reference = assertNotNull(
@@ -189,9 +229,17 @@ class SteerCuesTest {
         )
         val paces = listOf(slid, slid, steady, steady)
         val engine = CueEngine(track, CoachSettings(Verbosity.Full, learningLaps = 2), reference)
-        val cues = withWheel(sim.drive(paces), paces).flatMap { engine.update(it).cues }
+        val fixes = withWheel(sim.drive(paces), paces)
+        val cues = fixes.flatMap { engine.update(it).cues }
         val cue = cues.first { it.kind == CueKind.Corner }
         assertEquals(Advice.Steer(SteerAdvice.Less), cue.advice?.withPrecision(true), cue.text)
         assertTrue(cue.text.endsWith("front slid, slower in"), cue.text)
+
+        // Same angles and reference in a new session. A simulator supplies no geometry by default.
+        val next = CueEngine(track, CoachSettings(Verbosity.Full, learningLaps = 2), reference)
+        val unknown = fixes.flatMap { next.update(it.copy(steeringModel = null)).cues }
+        assertTrue(unknown.any { it.before?.steering?.peakDeg != null })
+        assertTrue(unknown.all { it.before?.steering?.pushDeg == null })
+        assertTrue(unknown.flatMap { it.asked }.none { it is Advice.Steer && it.what == SteerAdvice.Less })
     }
 }

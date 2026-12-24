@@ -7,6 +7,7 @@ import com.flappedear.betterdriver.recorder.Confidence
 import com.flappedear.betterdriver.recorder.EventKinds
 import com.flappedear.betterdriver.recorder.RecorderEvent
 import com.flappedear.betterdriver.timing.steering.SteerAdvice
+import com.flappedear.betterdriver.timing.steering.SteeringModel
 import com.flappedear.betterdriver.timing.steering.SteeringPass
 
 /**
@@ -216,15 +217,15 @@ object CoachEvents {
         cue.advice?.let { append(" advice=").append(adviceText(it)) }
         cue.also?.let { append(" also=").append(adviceText(it)) }
         if (cue.turns.isNotEmpty()) append(" turns=").append(cue.turns.joinToString(","))
-        cue.before?.let { append(" before=").append(passText(it)) }
-        cue.target?.let { append(" target=").append(passText(it)) }
+        cue.before?.let { append(" before=").append(passText(it, "before")) }
+        cue.target?.let { append(" target=").append(passText(it, "target")) }
         cue.zoneMeters?.let { append(" zone_m=").append(fixed(it, 1)) }
         cue.turn?.let { append(" turn=").append(it) }
         cue.cornerId?.let { append(" corner_id=").append(it) }
         if (cue.kind == CueKind.Corner) append(" conf=").append(cue.confidence.name)
         if (cue.doubts.isNotEmpty()) append(" why=").append(cue.doubts.joinToString(",") { it.code })
         cue.praise?.let { append(" praise=").append(it.name) }
-        cue.praised?.let { append(" praised=").append(passText(it)) }
+        cue.praised?.let { append(" praised=").append(passText(it, "praised")) }
         if (cue.language != CoachLanguage.English) append(" lang=").append(cue.language.tag)
         cue.sayMicros?.let { append(" say_ms=").append(it / MicrosPerMilli) }
         cue.source?.let { append(" src=").append(it.code) }
@@ -278,8 +279,9 @@ object CoachEvents {
         append(" corner=").append(r.after.corner)
         append(" lap=").append(r.after.lap)
         append(" improved=").append(r.improved)
+        if (r.execution == null) append(" judged=false")
         append(" gain_us=").append(r.gainMicros)
-        append(" after=").append(passText(r.after))
+        append(" after=").append(passText(r.after, "after"))
         append(" conf=").append(r.confidence.name)
     }
 
@@ -297,8 +299,8 @@ object CoachEvents {
             advice = fields["advice"]?.let(::parseAdvice),
             also = fields["also"]?.let(::parseAdvice),
             turns = fields["turns"]?.split(',')?.mapNotNull { it.toIntOrNull() }.orEmpty(),
-            before = corner?.let { c -> fields["before"]?.let { parsePass(c, it) } },
-            target = corner?.let { c -> fields["target"]?.let { parsePass(c, it) } },
+            before = corner?.let { c -> fields["before"]?.let { parsePass(c, it, fields["before_model"]) } },
+            target = corner?.let { c -> fields["target"]?.let { parsePass(c, it, fields["target_model"]) } },
             zoneMeters = fields["zone_m"]?.toDouble(),
             turn = fields["turn"]?.toInt(),
             cornerId = fields["corner_id"],
@@ -307,7 +309,7 @@ object CoachEvents {
             doubts = fields["why"]?.split(',')?.filter { it.isNotEmpty() }.orEmpty()
                 .map { CueDoubt(it, CueDoubts.cap(it), CueDoubts.text(it)) },
             praise = fields["praise"]?.let(Praise::valueOf),
-            praised = corner?.let { c -> fields["praised"]?.let { parsePass(c, it) } },
+            praised = corner?.let { c -> fields["praised"]?.let { parsePass(c, it, fields["praised_model"]) } },
             language = CoachLanguage.entries.firstOrNull { it.tag == fields["lang"] } ?: CoachLanguage.English,
             sayMicros = fields["say_ms"]?.toLongOrNull()?.let { it * MicrosPerMilli },
             source = TargetSource.parse(fields["src"])?.takeIf { it != TargetSource.Own },
@@ -324,16 +326,19 @@ object CoachEvents {
         val improved: Boolean,
         val gainMicros: Long,
         val confidence: Confidence,
+        val judged: Boolean = true,
     )
 
     fun parseResult(text: String): Result? = runCatching {
         val (f, _) = split(text)
         val corner = f.getValue("corner").toInt()
-        val after = parsePass(corner, f.getValue("after")).copy(lap = f.getValue("lap").toInt())
+        val after = parsePass(corner, f.getValue("after"), f["after_model"])
+            .copy(lap = f.getValue("lap").toInt())
         Result(
             seq = f.getValue("seq").toInt(),
             after = after,
             improved = f.getValue("improved").toBooleanStrict(),
+            judged = f["judged"]?.toBooleanStrictOrNull() ?: ("judged" !in f),
             gainMicros = f.getValue("gain_us").toLong(),
             // A result logged before FBBD-177 has no grade: not known to be High, so no numbers for it.
             confidence = Confidence.parse(f["conf"]) ?: Confidence.MEDIUM,
@@ -421,16 +426,19 @@ object CoachEvents {
      * "lap,brakeAt,apexAt,entryKmh,minKmh,timeMicros", distances and speeds to 0.1; then (FBBD-307)
      * ",apexOffset,pickupAt,apexMicros", each empty when not known; then with the wheel (FBBD-321)
      * ",peakDeg,peakAt,turnInAt,unwindAt,corrections,countersteer,pushDeg", countersteer 1 or 0.
-     * Passes logged before have six or nine fields.
+     * Passes logged before have six or nine fields. A separate optional token per pass records
+     * the geometry. A steering tuple without one still provides all direct wheel measurements.
      */
-    private fun passText(p: CornerPass) = listOf(
+    private fun passText(p: CornerPass, key: String) = listOf(
         p.lap.toString(), fixed(p.brakeAt, 1), fixed(p.apexAt, 1), fixed(p.entryKmh, 1), fixed(p.minKmh, 1),
         p.timeMicros.toString(),
     ).joinToString(",") + listOf(
         p.apexOffsetMeters?.let { fixed(it, 2) },
         p.pickupAt?.let { fixed(it, 1) },
         p.apexMicros?.toString(),
-    ).joinToString("") { "," + it.orEmpty() } + p.steering?.let(::steeringText).orEmpty()
+    ).joinToString("") { "," + it.orEmpty() } + p.steering?.let { wheel ->
+        steeringText(wheel) + wheel.model?.token()?.let { " ${key}_model=$it" }.orEmpty()
+    }.orEmpty()
 
     private fun steeringText(s: SteeringPass): String = listOf(
         fixed(s.peakDeg, 1),
@@ -439,20 +447,21 @@ object CoachEvents {
         s.unwindAt?.let { fixed(it, 1) },
         s.corrections.toString(),
         if (s.countersteer) "1" else "0",
-        s.pushDeg?.let { fixed(it, 1) },
+        s.pushDeg?.takeIf { s.model?.reliable == true }?.let { fixed(it, 1) },
     ).joinToString("") { "," + it.orEmpty() }
 
-    private fun parseSteering(v: List<String>): SteeringPass = SteeringPass(
+    private fun parseSteering(v: List<String>, model: SteeringModel?): SteeringPass = SteeringPass(
         peakDeg = v[0].toDouble(),
         peakAt = v[1].toDouble(),
         turnInAt = v[2].toDouble(),
         unwindAt = v[3].toDoubleOrNull(),
         corrections = v[4].toInt(),
         countersteer = v[5] == "1",
-        pushDeg = v[6].toDoubleOrNull(),
+        pushDeg = v[6].toDoubleOrNull()?.takeIf { model != null && it.isFinite() },
+        model = model,
     )
 
-    private fun parsePass(corner: Int, s: String): CornerPass {
+    private fun parsePass(corner: Int, s: String, token: String?): CornerPass {
         val v = s.split(',')
         require(v.size == PassFields || v.size == LinePassFields || v.size == SteerPassFields) {
             "pass needs $PassFields, $LinePassFields or $SteerPassFields fields"
@@ -470,7 +479,7 @@ object CoachEvents {
             pickupAt = if (next.hasNext()) next.next().toDoubleOrNull() else null,
             apexMicros = if (next.hasNext()) next.next().toLongOrNull() else null,
             steering = v.takeIf { it.size == SteerPassFields }
-                ?.let { parseSteering(it.subList(LinePassFields, it.size)) },
+                ?.let { parseSteering(it.subList(LinePassFields, it.size), SteeringModel.fromToken(token)) },
         )
     }
 

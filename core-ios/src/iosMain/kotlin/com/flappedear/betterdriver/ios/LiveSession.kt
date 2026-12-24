@@ -21,8 +21,8 @@ import com.flappedear.betterdriver.recorder.SampleSet
 import com.flappedear.betterdriver.recorder.SampleSink
 import com.flappedear.betterdriver.recorder.SessionInfo
 import com.flappedear.betterdriver.recorder.live.GnssState
-import com.flappedear.betterdriver.recorder.live.LiveSnapshot
 import com.flappedear.betterdriver.recorder.live.LiveFixAge
+import com.flappedear.betterdriver.recorder.live.LiveSnapshot
 import com.flappedear.betterdriver.recorder.live.LiveTracker
 import com.flappedear.betterdriver.recorder.live.receiverFixAge
 import com.flappedear.betterdriver.recorder.log.CheckLog
@@ -40,6 +40,8 @@ import com.flappedear.betterdriver.timing.live.LiveTimingState
 import com.flappedear.betterdriver.timing.live.SessionTiming
 import com.flappedear.betterdriver.timing.live.lapLineText
 import com.flappedear.betterdriver.timing.live.placeName
+import com.flappedear.betterdriver.timing.steering.SteeringModel
+import com.flappedear.betterdriver.timing.steering.steeringModelFor
 import com.flappedear.betterdriver.timing.track.Track
 import com.flappedear.betterdriver.timing.track.TrackDetection
 import com.flappedear.betterdriver.timing.track.TrackEvent
@@ -68,6 +70,7 @@ class LiveSession private constructor(
     private val timing: SessionTiming,
     private val logs: List<RecorderListener>,
     private val quality: SessionQualityReports,
+    private val steeringModel: SteeringModel?,
 ) : SampleSink {
     private val lock = NSRecursiveLock()
     private var liveFailed = false
@@ -140,7 +143,7 @@ class LiveSession private constructor(
         val rpm = rpmChannelId(all)
         val r = coachReader
         if (pedal != r.pedal || steering != r.steering || rpm != r.rpm) {
-            coachReader = CoachFixReader(pedal, steering, rpm)
+            coachReader = CoachFixReader(pedal, steering, rpm, steeringModel)
         }
     }
 
@@ -362,7 +365,10 @@ class LiveSession private constructor(
                 session.event(TrackEvent.PROVISIONAL_KIND, TrackEvent.provisionalText(made))
             }) { found -> session.event(TrackEvent.KIND, TrackEvent.text(found)) }
             info.channels.forEach(tracker::onChannel)
-            session = LiveSession(recording, tracker, timing, logs, SessionQualityReports(sessionsDir, tracksDir))
+            session = LiveSession(
+                recording, tracker, timing, logs, SessionQualityReports(sessionsDir, tracksDir),
+                steeringModelFor(info),
+            )
             recording.onStorageLow = session::storageLow
             // However the recording ends (the driver's stop, storage full), its quality report goes into
             // the log off the recorder's thread, as Android's recorder service does at every end (FBBD-183).

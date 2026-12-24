@@ -2,6 +2,7 @@ package com.flappedear.betterdriver.coach
 
 import com.flappedear.betterdriver.math.toDegrees
 import com.flappedear.betterdriver.timing.geo.Xy
+import com.flappedear.betterdriver.timing.steering.SteeringModel
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -24,6 +25,7 @@ class LapTrace(
     val steersDeg: List<Double?>? = null,
     /** The engine speed at each point (FBBD-326); null without it. */
     val rpms: List<Double?>? = null,
+    val steeringModel: SteeringModel? = null,
 ) {
     init {
         require(points.size == timesMicros.size && points.size == speedsKmh.size) { "trace arrays differ in size" }

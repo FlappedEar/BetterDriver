@@ -16,8 +16,8 @@ import kotlin.math.roundToInt
 // What it can tell, against the target pass of the same corner (the driver's own, FBBD-177):
 // - steer more: the pass ran wider at the apex with less wheel than the target, so the hands, not
 //   the grip, made the line wide;
-// - push: more wheel than the target beyond what the path's bend needs, so the front tyres were
-//   sliding (understeer); more wheel does not turn such a car, a slower entry does;
+// - push: extra wheel beyond what the bend needs, relative to a target with the same verified
+//   steering geometry. This estimates understeer from the driven path and wheel angle.
 // - open the wheel earlier: the target left full lock sooner after the apex, which is what lets the
 //   throttle go on earlier;
 // - corrections: lock added again after it was eased, a corner taken in pieces;
@@ -91,8 +91,10 @@ data class SteeringPass(
     val corrections: Int,
     /** The wheel went [CountersteerDeg] out of the corner between turn-in and the unwind. */
     val countersteer: Boolean,
-    /** Mean wheel beyond what the bend needs ([wheelForBend]) near full lock, degrees; null without bends. */
+    /** Mean extra wheel near full lock in degrees, null without verified geometry or bends. */
     val pushDeg: Double?,
+    /** Null for old passes and when no reliable calibration was available. */
+    val model: SteeringModel? = null,
 )
 
 /** The wheel in degrees a car with [ratio] and [wheelbaseMeters] needs to follow a bend of [bendPerMeter] slowly. */
@@ -104,7 +106,11 @@ fun wheelForBend(bendPerMeter: Double, ratio: Double = FrsSteeringRatio, wheelba
  * order; null with fewer than three samples or a peak under [MinCornerWheelDeg].
  */
 @Suppress("ReturnCount", "CyclomaticComplexMethod")
-fun steeringPass(samples: List<SteerSample>, left: Boolean): SteeringPass? {
+fun steeringPass(
+    samples: List<SteerSample>,
+    left: Boolean,
+    model: SteeringModel? = null,
+): SteeringPass? {
     if (samples.size < MinSamples) return null
     val side = if (left) 1.0 else -1.0
     val w = DoubleArray(samples.size) { samples[it].wheelDeg * side }
@@ -140,8 +146,12 @@ fun steeringPass(samples: List<SteerSample>, left: Boolean): SteeringPass? {
         }
     }
     val countersteer = (turnIn..end).any { w[it] <= -CountersteerDeg }
-    val pushes = (turnIn..end).filter { w[it] >= top * FullLockShare }
-        .mapNotNull { i -> samples[i].bendPerMeter?.let { w[i] - wheelForBend(it * side) } }
+    val geometry = model?.takeIf { it.reliable }
+    val push = geometry?.let { car ->
+        (turnIn..end).filter { w[it] >= top * FullLockShare }.mapNotNull { i ->
+            samples[i].bendPerMeter?.let { w[i] - wheelForBend(it * side, car.ratio, car.wheelbaseMeters) }
+        }.average().takeIf { it.isFinite() }
+    }
     return SteeringPass(
         peakDeg = top,
         peakAt = samples[peak].along,
@@ -149,7 +159,8 @@ fun steeringPass(samples: List<SteerSample>, left: Boolean): SteeringPass? {
         unwindAt = unwind?.let { samples[it].along },
         corrections = corrections,
         countersteer = countersteer,
-        pushDeg = pushes.takeIf { it.isNotEmpty() }?.average(),
+        pushDeg = push,
+        model = geometry,
     )
 }
 
@@ -183,7 +194,7 @@ sealed interface SteerAdvice {
  * for a pass that lost time to the target: a faster pass needs no advice.
  */
 fun steeringAdvice(pass: SteeringPass, target: SteeringPass, tighterMeters: Double?): List<SteerAdvice> {
-    val push = if (pass.pushDeg != null && target.pushDeg != null) pass.pushDeg - target.pushDeg else null
+    val push = pass.pushDifference(target)
     val wheel = when {
         push != null && push >= PushToleranceDeg -> SteerAdvice.Less
         tighterMeters != null && tighterMeters >= TighterMeters && pass.peakDeg <= target.peakDeg - WheelToleranceDeg ->
@@ -210,8 +221,7 @@ fun steeringAdvice(pass: SteeringPass, target: SteeringPass, tighterMeters: Doub
  */
 fun improvedSteering(advice: SteerAdvice, before: SteeringPass, after: SteeringPass): Boolean = when (advice) {
     SteerAdvice.More -> after.peakDeg - before.peakDeg >= WheelToleranceDeg / 2
-    SteerAdvice.Less -> before.pushDeg != null && after.pushDeg != null &&
-        before.pushDeg - after.pushDeg >= PushToleranceDeg / 2
+    SteerAdvice.Less -> before.pushDifference(after)?.let { it >= PushToleranceDeg / 2 } == true
     SteerAdvice.Smoother -> after.corrections < before.corrections
     is SteerAdvice.OpenEarlier -> before.unwindAt != null && after.unwindAt != null &&
         before.unwindAt - after.unwindAt >= advice.meters / 2.0

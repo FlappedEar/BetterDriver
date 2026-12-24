@@ -24,6 +24,7 @@ fun ReviewedCue.card(): CueCard {
     val (verdict, tone) = when {
         cue.kind == CueKind.LapTime -> "Lap time" to CueVerdictTone.Plain
         cue.kind == CueKind.Praise -> "Praise" to CueVerdictTone.Gain
+        result == null && timedResult != null -> cue.noSteeringData to CueVerdictTone.Plain
         result == null -> "No pass after" to CueVerdictTone.Plain
         result.improved -> "Better" to CueVerdictTone.Gain
         else -> "Not yet" to CueVerdictTone.Loss

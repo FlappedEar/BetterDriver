@@ -13,6 +13,7 @@ import com.flappedear.betterdriver.recorder.log.DebugLog
 import com.flappedear.betterdriver.recording.RecorderProtocol
 import com.flappedear.betterdriver.recording.sessionsDir
 import com.flappedear.betterdriver.recording.tracksDir
+import com.flappedear.betterdriver.timing.steering.SteeringModel
 import com.flappedear.betterdriver.timing.track.Track
 import com.flappedear.betterdriver.timing.track.TrackStore
 import java.util.concurrent.Executors
@@ -46,7 +47,12 @@ class CoachService : Service() {
     private var routes: AudioRouteWatch? = null
 
     /** The recording being coached. Coach thread only. */
-    private class Active(val id: String, val startNanos: Long, val recorder: Messenger?) {
+    private class Active(
+        val id: String,
+        val startNanos: Long,
+        val recorder: Messenger?,
+        val steeringModel: SteeringModel?,
+    ) {
         lateinit var run: CoachRun
         val started: Boolean get() = ::run.isInitialized
 
@@ -114,7 +120,10 @@ class CoachService : Service() {
         val before = routes?.outputs?.device()?.id
         val live = OutputDelayProbe.probe()
         val clip = if (clips) OutputDelayProbe.probe(lowLatency = true) else null
-        val a = Active(id, data.getLong(CoachProtocol.START_NANOS), replyTo)
+        val a = Active(
+            id, data.getLong(CoachProtocol.START_NANOS), replyTo,
+            SteeringModel.fromToken(data.getString(CoachProtocol.STEERING_MODEL)),
+        )
         val library = coachLibrary(this)
         a.run = CoachRun(
             id, set, CoachFolders.under(coachDir(this).path, sessionsDir(this).path),
@@ -151,12 +160,12 @@ class CoachService : Service() {
 
     /** Loads the saved track and its reference; fixes that arrive meanwhile wait, and their late cues are dropped. */
     private fun track(data: Bundle) {
-        val a = active ?: return
+        val a = active?.takeIf { it.id == data.getString(CoachProtocol.SESSION) } ?: return
         a.run.start(data.getString(CoachProtocol.TRACK_ID)?.let { TrackStore(tracksDir(this)).get(it) })
     }
 
     private fun fix(data: Bundle) {
-        val a = active ?: return
+        val a = active?.takeIf { it.id == data.getString(CoachProtocol.SESSION) } ?: return
         val speed = data.getDouble(CoachProtocol.SPEED, Double.NaN)
         a.run.fix(
             CoachFix(
@@ -168,6 +177,7 @@ class CoachService : Service() {
                 data.getDouble(CoachProtocol.THROTTLE, Double.NaN).takeUnless { it.isNaN() },
                 data.getDouble(CoachProtocol.STEERING, Double.NaN).takeUnless { it.isNaN() },
                 data.getDouble(CoachProtocol.RPM, Double.NaN).takeUnless { it.isNaN() },
+                a.steeringModel,
             ),
         )
     }

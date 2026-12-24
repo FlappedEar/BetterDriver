@@ -242,6 +242,11 @@ object CoachReferenceJson {
         json.decodeFromString(CoachReference.serializer(), text)
             .takeIf { it.format == CoachReference.Format && it.version == CoachReference.Version }
             ?.takeIf { it.trackId == trackId }
+            // Rebuild legacy targets from their recordings, keeping the vehicle of each pass.
+            ?.takeUnless { ref ->
+                (ref.targets + ref.aims).mapNotNull { it.steering }
+                    .any { it.pushDeg != null && it.model?.reliable != true }
+            }
     } catch (_: kotlinx.serialization.SerializationException) {
         null
     } catch (_: IllegalArgumentException) {

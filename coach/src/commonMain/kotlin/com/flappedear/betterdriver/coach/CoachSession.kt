@@ -183,6 +183,10 @@ class CoachLines(private val phrases: PhraseBook) {
         val precise = cue.confidence.precise && r.confidence.precise
         val moved = cue.asked.map { a -> Moved(a, before?.let { movedBy(a, it, r.after) }?.takeIf { precise }) }
         val gain = (r.gainMicros / MicrosPerSecond).takeIf { precise }
+        if (r.execution == null) {
+            val time = gain?.let { " · " + signedSeconds(it, comma = cue.language == CoachLanguage.Polish) }.orEmpty()
+            return CoachStatus(cue.heardTurn?.let { "T$it" }, cue.noSteeringData + time)
+        }
         val text = phrases.result(moved, r.improved, gain)
         val praise = r.improved && r.gainMicros > 0
         return CoachStatus(cue.heardTurn?.let { "T$it" }, text, praise = praise, dim = !r.improved)

@@ -6,6 +6,8 @@ import com.flappedear.betterdriver.analysis.takeaways.cornerTakeaway
 import com.flappedear.betterdriver.recorder.RecorderEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 // FBBD-531: cues of Arek's drive of 2026-12-02 (Hungaroring, F4), from its coach log, laid over the
@@ -74,11 +76,24 @@ class CueTakeawaysTest {
         assertEquals(4, five.cue.cue.seq)
         assertEquals(4, five.before?.lapNumber)
         assertEquals(5, five.after.lapNumber)
-        assertEquals(false, five.cue.result?.improved)
+        // T5, F4. The legacy 12.0, -6.8 and 29.3 degrees came from an unverified model.
+        assertNull(five.cue.result)
+        val timed = assertNotNull(five.cue.timedResult)
+        assertNull(five.cue.cue.before?.steering?.pushDeg)
+        assertNull(five.cue.cue.target?.steering?.pushDeg)
+        assertNull(timed.after.steering?.pushDeg)
+        assertEquals(81.4, timed.after.steering?.peakDeg)
+        assertEquals(-0.98, timed.after.apexOffsetMeters)
+        assertEquals(599_264L, timed.gainMicros)
+        assertEquals(93_015L, assertNotNull(five.cue.cue.target).timeMicros - timed.after.timeMicros)
+        assertEquals(CueVerdictTone.Plain, five.cue.card().tone)
+        assertTrue(assertNotNull(five.cue.outcome()).contains("Brak danych"))
+        assertNull(ReviewedCue(five.cue.cue, timed.copy(improved = true)).result)
         // "Dziesiątka" was measured over the track's turns 13 and 14, most of it in 14 (FBBD-527).
         assertTrue(coached.corner("c10")!!.cues.isEmpty())
         val fourteen = coached.corner("c14")!!.cues.single()
         assertEquals(10, fourteen.cue.cue.heardTurn)
+        assertEquals(true, fourteen.cue.result?.improved)
         assertEquals(7, fourteen.after.lapNumber)
         assertEquals(6, fourteen.before?.lapNumber)
     }
