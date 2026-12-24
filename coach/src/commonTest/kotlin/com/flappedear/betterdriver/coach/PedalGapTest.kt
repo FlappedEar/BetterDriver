@@ -114,7 +114,8 @@ class PedalGapTest {
         val also: Advice? = null,
         val language: CoachLanguage = CoachLanguage.English,
         val confidence: Confidence = Confidence.HIGH,
-        val gainMicros: Long = -200_000,
+        /** How much quicker than the pass before; negative: slower. */
+        val gainMicros: Long = 200_000,
         /** Changes the logged result, as an older build wrote it. */
         val logged: (String) -> String = { it },
     )
@@ -125,7 +126,7 @@ class PedalGapTest {
         fun micros(t: Double) = origin + ((start(s.lap) + t) * 1e6).roundToLong()
         val time = ((to - from) * 1e6).toLong()
         val before = CornerPass(
-            s.corner, s.beforeLive, 60.0, 150.0, 140.0, 60.0, time - s.gainMicros, pickupAt = 160.0,
+            s.corner, s.beforeLive, 60.0, 150.0, 140.0, 60.0, time + s.gainMicros, pickupAt = 160.0,
         )
         val after = before.copy(
             lap = s.live, timeMicros = time, pickupAt = 149.0, apexMicros = 12_000_000L.takeIf { s.apex },
