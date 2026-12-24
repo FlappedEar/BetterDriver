@@ -87,7 +87,7 @@ internal fun trackTile(id: String?, s: TileSources): TrackTile? {
 private fun tileValue(ch: TileChannel, s: TileSources): String? {
     val live = s.live
     val timing = s.timing
-    // The receiver's last speed stays known after the fix is lost; it is not the car's speed now.
+    // Each channel expires independently. A lost position also hides both readings.
     val fix = live?.takeIf { it.gnss == GnssState.Ok }
     return when (val id = ch.id) {
         TileIds.SPEED -> fix?.speedKmh?.roundToInt()?.toString()
