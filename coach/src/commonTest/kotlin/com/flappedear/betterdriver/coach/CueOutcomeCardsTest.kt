@@ -27,9 +27,11 @@ class CueOutcomeCardsTest {
         confidence: Confidence = Confidence.HIGH,
         old: Boolean = false,
         source: TargetSource? = null,
+        cueConfidence: Confidence = Confidence.HIGH,
     ): CueReview {
         val cue = Cue(
             5, 120_000_000L, 5, CueKind.Corner, "Test", 2, advice, before, best, language = language, source = source,
+            confidence = cueConfidence,
         )
         val outcome = outcomeOf(cue, before, after, corner, confidence, null)
         val result = CueResult(
@@ -151,6 +153,28 @@ class CueOutcomeCardsTest {
         val poor = review(pass(brakeAt = 487.0, gain = 600_000), confidence = Confidence.MEDIUM)
         assertTrue("beat the target" !in poor.summary, poor.summary)
         assertEquals("Corner faster than before the cue", poor.card().times.first().text)
+    }
+
+    /** #668: the live coach did not take the target for beaten, so the review must not either. */
+    @Test
+    fun aTargetMeasuredBadlyIsNotBeatenInTheReview() {
+        val poor = target.copy(speedMeasured = false)
+        val quick = pass(gain = 600_000)
+        val live = review(quick, best = poor)
+        assertEquals("1 cue · 0 of 1 done · 1 of 1 corners faster", live.summary)
+        assertEquals("Problem gone", live.card().problem)
+        // The time before the cue keeps its seconds; the one against the target has none.
+        assertEquals(
+            listOf("Corner 0.60 s faster than before the cue", "Corner faster than the target"),
+            live.card().times.map { it.text },
+        )
+        // Logged before the field: the cue's own confidence carries the target's doubts.
+        val old = review(quick, best = poor, old = true, cueConfidence = Confidence.MEDIUM)
+        assertEquals("1 cue · 0 of 1 done · 1 of 1 corners faster", old.summary)
+        // The same pass against a target measured well.
+        assertEquals("Problem gone, solved your own way", review(quick).card().problem)
+        assertTrue("1 of 1 beat the target" in review(quick).summary)
+        assertTrue("1 of 1 beat the target" in review(quick, old = true).summary)
     }
 
     @Test

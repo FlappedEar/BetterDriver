@@ -45,6 +45,18 @@ data class ReviewedCue(val cue: Cue, val result: CoachEvents.Result?) {
         get() = result?.takeIf { cue.kind == CueKind.Corner }?.let { r ->
             cue.target?.let { it.timeMicros - r.after.timeMicros }
         }
+
+    /**
+     * Whether both the pass and the target were measured well enough to say the target was beaten, as the
+     * live coach judged it. In a session from before that was logged, by the confidence of the pass and of
+     * the cue, which the target's own doubts lower.
+     */
+    internal val comparable: Boolean
+        get() = result?.let { it.confidence.precise && (it.comparable ?: cue.confidence.precise) } == true
+
+    /** The target beaten, on a comparison to be trusted; null without one. */
+    internal val beatTarget: Boolean?
+        get() = toTargetMicros?.takeIf { comparable }?.let { TimeVerdict.of(it) == TimeVerdict.Faster }
 }
 
 /**
@@ -59,21 +71,21 @@ data class CueReview(val cues: List<ReviewedCue>, val problems: Int) {
     /**
      * What was done and what it gave, apart (FBBD-530): "12 cues · 4 of 7 done · 5 of 8 corners faster ·
      * 2 of 8 beat the target"; "No cues" when the coach said nothing. A time counts as faster from
-     * [MinLossMicros], and against the target only on a pass measured well enough to say so. In the
+     * [MinLossMicros], and against the target only where that comparison can be trusted. In the
      * language the cues were said in (FBBD-245).
      */
     val summary: String
         get() {
             val words = ReviewWords.of(cues.firstOrNull()?.cue?.language ?: CoachLanguage.English)
             if (cues.isEmpty()) return words.noCues
-            fun faster(gains: List<Long>) = gains.count { TimeVerdict.of(it) == TimeVerdict.Faster }
             val gains = cues.mapNotNull { it.gainMicros }
-            val toTarget = cues.filter { it.result?.confidence?.precise == true }.mapNotNull { it.toTargetMicros }
+            val faster = gains.count { TimeVerdict.of(it) == TimeVerdict.Faster }
+            val toTarget = cues.mapNotNull { it.beatTarget }
             return listOfNotNull(
                 words.cues(cues.size),
                 if (judged > 0) words.done(done, judged) else null,
-                if (gains.isNotEmpty()) words.faster(faster(gains), gains.size) else null,
-                if (toTarget.isNotEmpty()) words.beatTarget(faster(toTarget), toTarget.size) else null,
+                if (gains.isNotEmpty()) words.faster(faster, gains.size) else null,
+                if (toTarget.isNotEmpty()) words.beatTarget(toTarget.count { it }, toTarget.size) else null,
             ).joinToString(" · ")
         }
 

@@ -8,13 +8,14 @@ data class CueTime(val text: String, val tone: CueVerdictTone)
 /**
  * The corner's time after the cue (FBBD-530), each against what it names: the pass the cue was said
  * from ("before the cue"), then the cue's target. Closer than [MinLossMicros] is no gain or loss. Empty
- * without a pass after the cue. Seconds under the same rule as [outcome]'s numbers.
+ * without a pass after the cue. Seconds under the same rule as [outcome]'s numbers, and against the
+ * target only where that comparison can be trusted.
  */
 fun ReviewedCue.times(): List<CueTime> {
     val words = ReviewWords.of(cue.language)
     val precise = cue.confidence.precise && result?.confidence?.precise == true
-    fun time(gain: Long?, than: String): CueTime? {
-        val seconds = gain?.let { abs(it) / MicrosPerSecond }?.takeIf { precise }
+    fun time(gain: Long?, than: String, exact: Boolean): CueTime? {
+        val seconds = gain?.let { abs(it) / MicrosPerSecond }?.takeIf { exact }
         return when (TimeVerdict.of(gain)) {
             TimeVerdict.NoData -> null
             TimeVerdict.Faster -> CueTime(words.corner(true, seconds, than), CueVerdictTone.Gain)
@@ -22,7 +23,10 @@ fun ReviewedCue.times(): List<CueTime> {
             TimeVerdict.Level -> CueTime(words.level(MinLossMicros / MicrosPerSecond, than), CueVerdictTone.Plain)
         }
     }
-    return listOfNotNull(time(gainMicros, words.beforeCue), time(toTargetMicros, words.target(cue.source)))
+    return listOfNotNull(
+        time(gainMicros, words.beforeCue, precise),
+        time(toTargetMicros, words.target(cue.source), precise && comparable),
+    )
 }
 
 /**
@@ -31,9 +35,8 @@ fun ReviewedCue.times(): List<CueTime> {
  */
 fun ReviewedCue.problemText(): String? {
     val words = ReviewWords.of(cue.language)
-    val beat = result?.confidence?.precise == true && TimeVerdict.of(toTargetMicros) == TimeVerdict.Faster
     return when (result?.problem) {
-        Problem.Gone -> if (beat && move == Move.NotDone) words.ownWay else words.problemGone
+        Problem.Gone -> if (beatTarget == true && move == Move.NotDone) words.ownWay else words.problemGone
         Problem.Present -> words.problemPresent
         Problem.NoData, null -> null
     }
