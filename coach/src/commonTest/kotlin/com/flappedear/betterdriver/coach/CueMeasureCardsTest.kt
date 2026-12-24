@@ -29,6 +29,7 @@ class CueMeasureCardsTest {
         polish: Boolean = false,
         old: Boolean = false,
         confidence: Confidence = Confidence.HIGH,
+        pickupVerdict: Boolean = false,
     ): CueReview {
         val cue = Cue(
             5, 120_000_000L, 5, CueKind.Corner, "Test", 2, advice, before, also = also,
@@ -38,10 +39,20 @@ class CueMeasureCardsTest {
             133_000_000L, cue, pass, improved(cue, before, pass, box), before.timeMicros - pass.timeMicros, confidence,
             outcome = outcomeOf(cue, before, pass, corner, confidence, box).takeUnless { old },
         )
+        val logged = CoachEvents.resultText(result)
+        val text = if (pickupVerdict) {
+            // The intermediate log format kept a move based on pickup distance and the actual gear.
+            val verdict = if (result.improved) Move.Done else Move.NotDone
+            logged.replace(" move=${assertNotNull(result.outcome).move.code}", " move=${verdict.code}").also {
+                assertEquals(verdict, CoachEvents.parseResult(it)?.move)
+            }
+        } else {
+            logged
+        }
         return CueReview.of(
             listOf(
                 RecorderEvent(cue.tMicros, CoachEvents.CUE, CoachEvents.cueText(cue)),
-                RecorderEvent(result.tMicros, CoachEvents.RESULT, CoachEvents.resultText(result)),
+                RecorderEvent(result.tMicros, CoachEvents.RESULT, text),
             ),
         )
     }
@@ -106,6 +117,30 @@ class CueMeasureCardsTest {
         // Not measured well enough for a number.
         val vague = review(ask, confidence = Confidence.MEDIUM).said().second.orEmpty()
         assertTrue(vague.startsWith("Back on throttle earlier than before"), vague)
+    }
+
+    @Test
+    fun aStoredPickupVerdictCannotProveThePedalGap() {
+        val ask = Advice.BrakeToThrottle()
+        val unchanged = after.copy(pickupAt = before.pickupAt)
+        for (pass in listOf(after, unchanged)) {
+            val r = review(ask, pass, pickupVerdict = true)
+            assertEquals(if (pass == after) Move.Done else Move.NotDone, r.cues.single().result?.move)
+            assertEquals("No data", r.said().first)
+            assertEquals(0, r.judged)
+            assertEquals(0, r.done)
+            val pl = review(ask, pass, polish = true, pickupVerdict = true)
+            assertEquals("Brak danych", pl.said().first)
+            assertEquals(0, pl.judged)
+        }
+        // With two requests, only a known failure on the independent part settles the verdict.
+        val unknown = review(Advice.Gear(2), unchanged, also = ask, pickupVerdict = true)
+        assertEquals("No data", unknown.said().first)
+        assertEquals(0, unknown.judged)
+        val missed = review(ask, after.copy(apexRpm = 4800.0), also = Advice.Gear(2), pickupVerdict = true)
+        assertEquals("Not done", missed.said().first)
+        assertEquals(1, missed.judged)
+        assertEquals(0, missed.done)
     }
 
     @Test

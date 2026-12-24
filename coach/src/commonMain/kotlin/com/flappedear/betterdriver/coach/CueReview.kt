@@ -15,10 +15,13 @@ data class ReviewedCue(val cue: Cue, val result: CoachEvents.Result?) {
     val move: Move?
         get() {
             val r = result?.takeIf { cue.kind == CueKind.Corner }
-            val parts = cue.asked.map(::partMove)
+            val asked = cue.asked
+            val parts = asked.map(::partMove)
             return when {
                 r == null -> null
-                r.move != null -> r.move
+                // Earlier builds graded the pedal interval by pickup distance, even in logs with
+                // move=done or move=not_done. Only another part can establish failure here.
+                r.move != null && asked.none { it is Advice.BrakeToThrottle } -> r.move
                 Move.NotDone in parts -> Move.NotDone
                 parts.isEmpty() || Move.NoData in parts -> Move.NoData
                 else -> if (r.improved) Move.Done else Move.NotDone
