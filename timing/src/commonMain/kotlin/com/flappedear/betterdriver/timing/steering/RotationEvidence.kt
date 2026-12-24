@@ -28,8 +28,13 @@ private fun SteerSample.pathRate(): Double? {
  * the same turn agree in scale and polarity with the path. This is a consistency check,
  * not another vote for a slide. A conflicting, stale or tilted sensor stays untrusted.
  */
-internal fun List<SteerSample>.gyroSign(before: Int): Double? {
-    val votes = (0 until before).mapNotNull { i ->
+internal fun SteerSample.packetTime(axis: MotionAxis): Long? =
+    motion?.get(axis)?.let { tMicros?.minus(it.ageUs) }
+
+internal fun List<SteerSample>.gyroSign(start: Int, before: Int): Double? {
+    val votes = (before - 1 downTo start).takeWhile { consecutive(this[it], this[it + 1]) }
+        .distinctBy { this[it].packetTime(MotionAxis.DeviceZDps) }
+    val signs = votes.mapNotNull { i ->
         val p = this[i]
         val path = p.pathRate() ?: return@mapNotNull null
         val z = p.direct(MotionAxis.DeviceZDps, MotionSource.Inertial) ?: return@mapNotNull null
@@ -39,15 +44,18 @@ internal fun List<SteerSample>.gyroSign(before: Int): Double? {
             null
         }
     }
-    return votes.distinct().singleOrNull()?.takeIf { votes.size >= CalibrationSamples }
+    return signs.distinct().singleOrNull()?.takeIf { signs.size >= CalibrationSamples }
 }
 
 internal data class RotationEvidence(
     val excessDps: Double?,
     val slipDeg: Double?,
-    val time: Long?,
+    val rateAxis: MotionAxis,
 ) {
-    val corroborates: Boolean get() = (excessDps ?: 0.0) >= MinDps || (slipDeg ?: 0.0) >= MinSlipDeg
+    fun supports(axis: MotionAxis): Boolean = when (axis) {
+        MotionAxis.BodyDeg -> (slipDeg ?: 0.0) >= MinSlipDeg
+        else -> rateAxis == axis && (excessDps ?: 0.0) >= MinDps
+    }
 }
 
 internal fun SteerSample.rotation(side: Double, sign: Double?): RotationEvidence {
@@ -63,13 +71,8 @@ internal fun SteerSample.rotation(side: Double, sign: Double?): RotationEvidence
         null
     }
     val excess = if (path != null && yaw != null && path * side > 0.0) (yaw - path) * side else null
-    val axis = when {
-        (slip ?: 0.0) >= MinSlipDeg -> MotionAxis.BodyDeg
-        rate != null -> MotionAxis.YawDps
-        else -> MotionAxis.DeviceZDps
-    }
-    val time = motion?.get(axis)?.let { tMicros?.minus(it.ageUs) }
-    return RotationEvidence(excess, slip, time)
+    val axis = if (rate != null) MotionAxis.YawDps else MotionAxis.DeviceZDps
+    return RotationEvidence(excess, slip, axis)
 }
 
 /** Rear minus front axle mean, for context only. No powered axle or tyre circumference is assumed. */

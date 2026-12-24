@@ -6,6 +6,7 @@ import com.flappedear.betterdriver.recorder.store.SessionData
 import com.flappedear.betterdriver.timing.steering.MotionAxis
 import com.flappedear.betterdriver.timing.steering.SteeringModel
 import com.flappedear.betterdriver.timing.steering.steeringModelFor
+import com.flappedear.betterdriver.timing.steering.wheelInDegrees
 
 // The driver's pedal for the coach (FBBD-307): where the throttle goes back on in a corner cannot be
 // read from the speed (the car still slows on a part throttle), so the coach takes it from OBD, as
@@ -39,7 +40,9 @@ private val SteeringPattern = Regex("^(?:obd_)?steering(?:_wheel)?_angle(?:-obd|
 
 /** The channel the coach reads the steering wheel from; null without one. */
 fun steeringChannelId(channels: Collection<ChannelDef>): Int? =
-    channels.sortedBy { it.name.lowercase() }.firstOrNull { SteeringPattern.matches(it.name) }?.id
+    channels.sortedBy { it.name.lowercase() }.firstOrNull {
+        SteeringPattern.matches(it.name) && wheelInDegrees(it.unit)
+    }?.id
 
 /**
  * The engine speed (FBBD-326): the app's "obd_rpm" (OBD or the FR-S's CAN), RaceChrono's "rpm-obd" or
@@ -66,7 +69,9 @@ class CoachFixReader(
     private val steeringModel: SteeringModel? = null,
     channels: Collection<ChannelDef> = emptyList(),
 ) {
-    private val motion = channels.takeIf { it.isNotEmpty() }?.let { MotionReader(it, pedal, steering) }
+    private val motion = channels.takeIf { steering != null && it.isNotEmpty() }?.let {
+        MotionReader(it, pedal, steering)
+    }
     private val pedalValue = Latest(pedal)
     private val steeringValue = Latest(steering)
     private val rpmValue = Latest(rpm, MaxRpmAgeMicros)

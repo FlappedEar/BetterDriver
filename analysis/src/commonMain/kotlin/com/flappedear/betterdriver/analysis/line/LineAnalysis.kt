@@ -40,6 +40,7 @@ import com.flappedear.betterdriver.timing.steering.MotionFrame
 import com.flappedear.betterdriver.timing.steering.SteerAdvice
 import com.flappedear.betterdriver.timing.steering.SteeringPass
 import com.flappedear.betterdriver.timing.steering.steeringAdvice
+import com.flappedear.betterdriver.timing.steering.wheelInDegrees
 import com.flappedear.betterdriver.timing.steering.withUnwindObservation
 import kotlin.math.abs
 import kotlin.math.max
@@ -604,7 +605,7 @@ private class LineProbe(private val session: TelemetrySession, private val axis:
             val at = position(time) ?: return@mapNotNull null
             LinePoint(
                 p, at.eastMeters, at.northMeters, offset(at, p), speedAt(time), pedalAt(time), steerAt(time), time,
-                throttleAt(time), motion.at(time),
+                throttleAt(time), motion?.at(time),
             )
         }
 
@@ -632,8 +633,8 @@ private class LineProbe(private val session: TelemetrySession, private val axis:
         return ApexReading(kmh, rpmAt(time), timeAtProgress(trace, exit)?.let(::speedAt), seconds)
     }
 
-    private val steering = vehicleChannel(session, VehicleChannel.SteeringAngle)
-    private val motion = MotionProbe(session, steering)
+    private val steering = vehicleChannel(session, VehicleChannel.SteeringAngle)?.takeIf { wheelInDegrees(it.unit) }
+    private val motion = steering?.let { MotionProbe(session, it) }
     val hasWheel: Boolean get() = steering != null
 
     private val throttle = session.channel(Aliases.THROTTLE)

@@ -150,6 +150,26 @@ class DynamicsDetectorTest {
     }
 
     @Test
+    fun `different partial signals cannot combine and a late rotation keeps its own onset`() {
+        val trace = slide(1.0, PossibleCause.Braking)
+        fun delayed(first: Int) = trace.mapIndexed { i, point ->
+            val values = point.motion!!.readings.toMutableMap()
+            if (i < first) values.remove(MotionAxis.YawDps)
+            if (i == 14 || i == 15) {
+                values[MotionAxis.BodyDeg] = MotionReading(7.0, 0, MotionSource.Inertial)
+                values[MotionAxis.CourseDeg] = MotionReading(0.0, 0, MotionSource.Navigation)
+            }
+            point.copy(motion = MotionFrame(values))
+        }
+        val partial = assertNotNull(steeringPass(delayed(16), true)).observations.single()
+        assertEquals(DynamicsKind.OppositeLock, partial.kind)
+        val sustained = assertNotNull(steeringPass(delayed(15), true)).observations.single()
+        assertEquals(DynamicsKind.Oversteer, sustained.kind)
+        assertEquals(750_000L, sustained.startUs)
+        assertEquals(100_000L, sustained.durationUs)
+    }
+
+    @Test
     fun `two corrections late opening and opposite lock yield at most one proposal`() {
         fun read(open: Int, edits: Boolean) = assertNotNull(steeringPass(List(41) { i ->
             val wheel = when {
@@ -212,6 +232,12 @@ class DynamicsDetectorTest {
         assertNull(motionBinding("steering_angle", "rad", can))
         assertNull(motionBinding("yaw", "rad", can))
         assertNull(motionBinding("heading", "deg", can))
+        val gps = Provenance.MEASURED_GPS
+        val yaw = assertNotNull(motionBinding("yaw_rate_left", "deg/s", gps))
+        assertEquals(MotionSource.Derived, yaw.reading(55.0, 0)?.source)
+        val heading = assertNotNull(motionBinding("course_left", "deg", gps))
+        assertEquals(MotionSource.Navigation, heading.reading(90.0, 0)?.source)
+        assertNull(motionBinding("course_left", "deg", can))
         val pedal = assertNotNull(motionBinding("throttle", "fraction", can))
         assertEquals(60.0, pedal.reading(0.6, 40_000)?.value)
         assertNull(pedal.reading(Double.NaN, 0))

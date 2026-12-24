@@ -72,15 +72,22 @@ private fun gravityScale(unit: String): Double? = when (unit) {
     else -> null
 }
 
-private fun inertialBinding(name: String, unit: String, measured: Boolean): MotionBinding? {
-    val source = if (measured) MotionSource.Inertial else MotionSource.Derived
+private val IndependentMotion = setOf(
+    Provenance.MEASURED_ACCELEROMETER, Provenance.MEASURED_CAN, Provenance.MEASURED_OBD,
+)
+private val Navigation = setOf(Provenance.MEASURED_GPS, Provenance.MEASURED_GNSS_RECEIVER)
+
+private fun inertialBinding(name: String, unit: String, provenance: Provenance?): MotionBinding? {
+    val source = if (provenance in IndependentMotion) MotionSource.Inertial else MotionSource.Derived
     val scale = gravityScale(unit)
     return when (name) {
         "yaw_rate_left" -> MotionBinding(MotionAxis.YawDps, source).takeIf { unit == "deg/s" }
         "gyro_z" -> MotionBinding(MotionAxis.DeviceZDps, source).takeIf { unit == "deg/s" }
         "body_heading_left" -> MotionBinding(MotionAxis.BodyDeg, source).takeIf { unit == "deg" }
         "course_left" ->
-            MotionBinding(MotionAxis.CourseDeg, MotionSource.Navigation).takeIf { unit == "deg" && measured }
+            MotionBinding(MotionAxis.CourseDeg, MotionSource.Navigation).takeIf {
+                unit == "deg" && provenance in Navigation
+            }
         "accel_forward" -> scale?.let { MotionBinding(MotionAxis.ForwardG, source, it) }
         "accel_left" -> scale?.let { MotionBinding(MotionAxis.LeftG, source, it) }
         else -> null
@@ -90,8 +97,12 @@ private fun inertialBinding(name: String, unit: String, measured: Boolean): Moti
 private val Pedals = mapOf(
     "throttle" to MotionAxis.ThrottlePct, "accelerator" to MotionAxis.ThrottlePct,
     "pedal_d" to MotionAxis.ThrottlePct, "pedal_e" to MotionAxis.ThrottlePct,
-    "brake" to MotionAxis.BrakePct, "brake_position" to MotionAxis.BrakePct,
+    "brake" to MotionAxis.BrakePct, "brake_position" to MotionAxis.BrakePct, "brake_pos" to MotionAxis.BrakePct,
+    "accelerator_pos" to MotionAxis.ThrottlePct, "accelerator_pedal" to MotionAxis.ThrottlePct,
+    "throttle_pos" to MotionAxis.ThrottlePct, "throttle_position" to MotionAxis.ThrottlePct,
 )
+
+fun wheelInDegrees(units: String): Boolean = units.trim().lowercase() in setOf("deg", "°")
 
 /** Only documented signs and units. VBD yaw plus a reconstructed VBO heading is not a sideslip sensor. */
 @Suppress("CyclomaticComplexMethod")
@@ -103,7 +114,7 @@ fun motionBinding(channel: String, units: String, provenance: Provenance?): Moti
     val transmission = if (direct) MotionSource.Transmission else MotionSource.Derived
     val pedal = if (direct) MotionSource.Pedals else MotionSource.Derived
     return when {
-        key in setOf("steering_angle", "steering_wheel_angle") && unit in setOf("deg", "°") ->
+        key in setOf("steering_angle", "steering_wheel_angle") && wheelInDegrees(unit) ->
             MotionBinding(MotionAxis.WheelDeg, if (direct) MotionSource.Wheel else MotionSource.Derived)
         key in Pedals && unit == "%" -> MotionBinding(Pedals.getValue(key), pedal)
         key in Pedals && unit == "fraction" -> MotionBinding(Pedals.getValue(key), pedal, MaxPct)
@@ -112,6 +123,6 @@ fun motionBinding(channel: String, units: String, provenance: Provenance?): Moti
         key == "gear" && unit in setOf("", "gear") -> MotionBinding(MotionAxis.Gear, transmission)
         key in WheelSpeeds && unit == "km/h" && measured ->
             MotionBinding(WheelSpeeds.getValue(key), MotionSource.WheelSpeeds)
-        else -> inertialBinding(key, unit, measured)
+        else -> inertialBinding(key, unit, provenance)
     }
 }

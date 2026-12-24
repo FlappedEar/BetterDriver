@@ -26,6 +26,7 @@ class DynamicsCoachTest {
     fun `asynchronous CAN retains original ages while stale pedals and wheel lose diagnostic weight`() {
         val wheel = ChannelDef(500, "obd_steering_angle", "deg", "CAN", provenance = Provenance.MEASURED_CAN)
         val brake = ChannelDef(501, "obd_brake_pressure", "bar", "CAN", provenance = Provenance.MEASURED_CAN)
+        assertNull(steeringChannelId(listOf(wheel.copy(unit = "rad"))))
         val reader = CoachFixReader(null, wheel.id, channels = listOf(wheel, brake))
         val values = listOf(ChannelValue(GnssChannels.LAT.id, 52.0), ChannelValue(GnssChannels.LON.id, 20.0))
         reader.read(SampleSet(10_000L, listOf(ChannelValue(wheel.id, 70.0), ChannelValue(brake.id, 18.0))))

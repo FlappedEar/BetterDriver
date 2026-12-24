@@ -59,24 +59,38 @@ internal class DynamicsDetector(
         )
     }
 
+    private fun enoughPackets(part: IntRange, axis: MotionAxis): Boolean {
+        val times = part.mapNotNull { samples[it].packetTime(axis) }.distinct()
+        val spread = times.size >= MinRotationSamples && times.last() - times.first() >= MinHoldUs
+        return spread && times.zipWithNext().all { (a, b) -> b - a in 1..MaxFrameGapUs }
+    }
+
+    /** Do not splice partial confirmations from different channels or repeat one course packet. */
+    private fun corroboration(run: IntRange, response: Map<Int, RotationEvidence>): IntRange? {
+        val axes = listOf(MotionAxis.YawDps, MotionAxis.DeviceZDps, MotionAxis.BodyDeg)
+        return axes.flatMap { axis ->
+            runs(samples, run) { response.getValue(it).supports(axis) }.filter { part ->
+                val course = axis != MotionAxis.BodyDeg || enoughPackets(part, MotionAxis.CourseDeg)
+                course && enoughPackets(part, axis)
+            }
+        }.minByOrNull { it.first }
+    }
+
     private fun lockEvent(run: IntRange): DynamicsEvent? {
-        val sign = samples.gyroSign(run.first)
+        val sign = samples.gyroSign(start, run.first)
         val response = run.associateWith { samples[it].rotation(side, sign) }
-        val supported = runs(samples, run) { response.getValue(it).corroborates }.firstOrNull { part ->
-            val times = part.mapNotNull { response.getValue(it).time }.distinct()
-            times.size >= MinRotationSamples && times.last() - times.first() >= MinHoldUs
-        }
+        val supported = corroboration(run, response)
         val at = supported?.first ?: run.first
         val body = response.getValue(at)
         val pedals = samples.pedals(at)
-        val evidence = base(run, at).copy(
+        val evidence = base(supported ?: run, at).copy(
             rotationExcessDps = body.excessDps, bodyCourseDeg = body.slipDeg,
             throttleChangePct = pedals.throttleDelta, speedChangeKmh = pedals.speedDelta,
         )
         return if (supported == null) {
             event(DynamicsKind.OppositeLock, run, evidence)
         } else {
-            event(DynamicsKind.Oversteer, run, evidence, Support.Moderate, pedals.cause)
+            event(DynamicsKind.Oversteer, supported, evidence, Support.Moderate, pedals.cause)
         }
     }
 
