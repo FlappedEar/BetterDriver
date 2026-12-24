@@ -112,7 +112,7 @@ class DemoTrackSmokeTest {
             app.pumpUntil(LoadTimeoutMs, "the recorder and coach processes") {
                 appProcesses().containsAll(Processes)
             }
-            app.pumpFor(DrivingMs)
+            waitForTrack(before)
             check(appProcessErrors().isEmpty()) { appProcessErrors().joinToString("\n") }
             app.onRoot().performTouchInput { down(center) }
             app.pumpUntilText("Hold to stop", substring = true)
@@ -123,6 +123,20 @@ class DemoTrackSmokeTest {
             SmokeData.sessions().any { it.id !in before && it.state == SessionState.FINISHED }
         }
         return SmokeData.sessions().single { it.id !in before }.id
+    }
+
+    /** FBBD-549: the first forward crossing is about 77 s into Demo circuit and 148 s into Silesia.
+     * Check only events, at intervals, then stop normally even if no track appeared. The assertion
+     * on the finished session below still requires the correct track ID.
+     */
+    private fun waitForTrack(before: Set<String>) {
+        val store = SmokeData.store()
+        repeat(TrackChecks) {
+            app.pumpFor(CheckIntervalMs)
+            val session = SmokeData.sessions().firstOrNull { it.id !in before } ?: return@repeat
+            val events = store.read(store.dir(session.id), samples = false).events
+            if (events.any { it.kind == TrackEvent.KIND }) return
+        }
     }
 
     private fun assertTimedAt(id: String, trackId: String) {
@@ -141,7 +155,7 @@ class DemoTrackSmokeTest {
         /** The track of the built-in Jastrząb laps (FBBD-254). */
         const val JastrzabTrackId = "jastrzab"
 
-        /** Long enough for the first fix and the track to be picked. */
-        const val DrivingMs = 20_000L
+        const val CheckIntervalMs = 5_000L
+        const val TrackChecks = 42 // 210 s including recorder startup and event flush.
     }
 }

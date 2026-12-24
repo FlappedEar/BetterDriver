@@ -4,12 +4,15 @@ import com.flappedear.betterdriver.analysis.demoAsset
 import com.flappedear.betterdriver.analysis.newTestDir
 import com.flappedear.betterdriver.recorder.GnssChannels
 import com.flappedear.betterdriver.recorder.SampleSet
+import com.flappedear.betterdriver.timing.circuits.CircuitList
 import com.flappedear.betterdriver.timing.demo.DemoCircuit
 import com.flappedear.betterdriver.timing.demo.SessionReplay
 import com.flappedear.betterdriver.timing.geo.GeoPoint
 import com.flappedear.betterdriver.timing.live.LapKind
+import com.flappedear.betterdriver.timing.live.SessionTiming
 import com.flappedear.betterdriver.timing.live.timeSession
 import com.flappedear.betterdriver.timing.live.toFix
+import com.flappedear.betterdriver.timing.track.TrackDetection
 import com.flappedear.betterdriver.timing.track.TrackJson
 import com.flappedear.betterdriver.timing.track.TrackLine
 import com.flappedear.betterdriver.timing.track.TrackStore
@@ -64,6 +67,29 @@ class DemoTrackTest {
         val circuit = assertIs<DemoCircuit>(script(null))
         assertEquals(start, circuit.startUtcMillis)
         assertEquals(DemoCircuit.TrackId, tracks.get(DemoCircuit.TrackId)?.id)
+    }
+
+    @Test
+    fun liveTimingConfirmsEachDemoAtItsFirstForwardCrossing() {
+        for (drive in listOf(null) + DemoTrack.builtIns) {
+            val replay = script(drive?.id)
+            val expected = drive?.let { TrackJson.decode(demoAsset("${it.asset}.track.json")).id }
+                ?: DemoCircuit.TrackId
+            val timing = SessionTiming(tracks::all, CircuitList.Empty)
+            val first = (0L until 180L * replay.rateHz).firstOrNull { n ->
+                timing.onSamples(SampleSet(n * 1_000_000L / replay.rateHz, replay.fix(n)))
+                timing.detection != null
+            }
+            // The first crossing is about 77 s into the circuit and 148 s into Silesia.
+            // Jastrząb starts at the line. A nearest-track decision would be immediate on all three.
+            val expectedSeconds = when (drive?.id) {
+                null -> 75L..80L
+                DemoTrack.SilesiaRing -> 145L..150L
+                else -> 0L..1L
+            }
+            assertTrue(first != null && first / replay.rateHz in expectedSeconds, expected)
+            assertEquals(expected, assertIs<TrackDetection.Saved>(timing.detection).track.id)
+        }
     }
 
     @Test
