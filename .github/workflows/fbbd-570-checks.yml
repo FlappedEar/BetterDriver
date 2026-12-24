@@ -1,0 +1,32 @@
+name: FBBD-570 steering checks
+on:
+  push:
+    branches: [codex/fbbd-570-steering-model]
+    paths:
+      - '.github/workflows/fbbd-570-checks.yml'
+      - 'timing/**'
+      - 'analysis/**'
+      - 'coach/**'
+      - 'app/src/main/**'
+permissions:
+  contents: read
+jobs:
+  steering:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: JVM regression suites
+        run: ./gradlew :timing:jvmTest :coach:jvmTest :analysis:jvmTest --continue --console=plain
+      - name: Kotlin checks
+        if: success() || failure()
+        run: ./gradlew :app:compileDebugKotlin detekt --continue --console=plain
