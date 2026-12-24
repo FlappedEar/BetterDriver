@@ -321,14 +321,18 @@ class LiveTracker(
 private class GnssReading {
     private var at: Long? = null
     private var value: Double? = null
+    private var lastGap = MicrosPerSecond
     private var lifetime = gnssLostAfterMicros(0)
 
     /** Only the accepted speed may also update the motion estimates. */
     fun update(t: Long, reading: Double): Double? {
         val previous = at
         if (!reading.isFinite() || previous != null && t < previous) return null
-        if (previous != null && t > previous && t - previous <= lifetime) {
-            lifetime = ((t - previous) * GnssLostPeriods).coerceIn(GnssLostMinMicros, gnssLostAfterMicros(0))
+        if (previous != null && t > previous) {
+            // The shorter of two gaps discards a single outage and adapts to a sustained rate change.
+            val gap = (t - previous).coerceAtMost(MicrosPerSecond)
+            lifetime = maxOf(GnssLostMinMicros, minOf(lastGap, gap) * GnssLostPeriods)
+            lastGap = gap
         }
         at = t
         value = reading

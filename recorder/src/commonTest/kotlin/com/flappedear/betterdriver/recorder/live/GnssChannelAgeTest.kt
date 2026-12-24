@@ -64,6 +64,20 @@ class GnssChannelAgeTest {
     }
 
     @Test
+    fun twoSlowerIntervalsAdaptTheLimitButASinglePauseDoesNot() {
+        send(0, 36.0, 10)
+        send(100_000, 36.0, 10)
+        send(2_100_000, 45.0, 10)
+        send(3_600_000, sats = 12)
+        assertNull(tracker.snapshot().speedKmh)
+        send(4_100_000, 54.0, 10)
+        send(5_600_000, sats = 12)
+        assertEquals(54.0, tracker.snapshot().speedKmh)
+        send(7_100_001, sats = 11)
+        assertNull(tracker.snapshot().speedKmh)
+    }
+
+    @Test
     fun aReceiverWithoutSpeedAndAHighRateOutage() {
         send(0, sats = 10)
         assertNull(tracker.snapshot().speedKmh)
