@@ -116,9 +116,10 @@ object PolishPhrases : PhraseBook {
 
     override fun untold(moved: List<Moved>): String = what(moved) + " · brak danych"
 
-    private fun what(moved: List<Moved>) = moved.joinToString(" · ") { m ->
-        m.by?.let { movedBy(m.advice, it) } ?: words(m.advice).replaceFirstChar(Char::uppercase)
-    }
+    override fun change(moved: Moved): String =
+        moved.by?.let { movedBy(moved.advice, it) } ?: words(moved.advice).replaceFirstChar(Char::uppercase)
+
+    private fun what(moved: List<Moved>) = moved.joinToString(" · ", transform = ::change)
 
     private fun movedBy(a: Advice, by: Double): String = when (a) {
         is Advice.Line -> "Apeks ${oneDecimal(abs(by), true)} m " + if (by >= 0) "ciaśniej" else "szerzej"

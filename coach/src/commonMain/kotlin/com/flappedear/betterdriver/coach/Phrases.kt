@@ -47,6 +47,9 @@ interface PhraseBook {
     /** [result] of a cue the pass cannot tell about, a reading missing (FBBD-532): "Throttle earlier · no data". */
     fun untold(moved: List<Moved>): String
 
+    /** What the pass did for one part of a cue: "Throttle 4 m earlier", or the advice's words without a number. */
+    fun change(moved: Moved): String
+
     /**
      * The out-lap cue (UI-174 A): "Today, turns 9, 1 and 4". [names] are the driver's names of those
      * corners, in the same order, null for one without (FBBD-503).
@@ -327,9 +330,10 @@ object Phrases : PhraseBook {
 
     override fun untold(moved: List<Moved>): String = what(moved) + " · no data"
 
-    private fun what(moved: List<Moved>) = moved.joinToString(" · ") { m ->
-        m.by?.let { movedBy(m.advice, it) } ?: words(m.advice).replaceFirstChar(Char::uppercase)
-    }
+    override fun change(moved: Moved): String =
+        moved.by?.let { movedBy(moved.advice, it) } ?: words(moved.advice).replaceFirstChar(Char::uppercase)
+
+    private fun what(moved: List<Moved>) = moved.joinToString(" · ", transform = ::change)
 
     private fun movedBy(a: Advice, by: Double): String = when (a) {
         is Advice.Line -> "Apex ${oneDecimal(kotlin.math.abs(by), false)} m " + if (by >= 0) "tighter" else "wider"

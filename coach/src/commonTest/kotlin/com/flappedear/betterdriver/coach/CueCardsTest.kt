@@ -25,19 +25,25 @@ class CueCardsTest {
     )
 
     @Test
-    fun aCornerCueIsBetterOrNotYetOnceTheCornerWasDrivenAgain() {
-        val better = ReviewedCue(corner, result(improved = true)).card()
+    fun aCornerCueIsDoneOrNotOnceTheCornerWasDrivenAgain() {
+        val done = ReviewedCue(corner, result(improved = true)).card()
         // The timer's lap 5 is the analysis's lap 4: the out lap is no numbered lap (FBBD-450).
-        assertEquals("Lap 4 · Turn 2", better.place)
-        assertEquals("Better", better.verdict)
-        assertEquals(CueVerdictTone.Gain, better.tone)
-        assertEquals("“Turn 2, brake 15 metres later, 65 before the turn”", better.quote)
-        assertEquals("High confidence", better.confidence)
-        val outcome = assertNotNull(better.outcome)
-        assertTrue(outcome.startsWith("Braked at ") && "gained" in outcome, outcome)
+        assertEquals("Lap 4 · Turn 2", done.place)
+        assertEquals("Done" to CueVerdictTone.Plain, done.verdict to done.tone)
+        assertEquals("“Turn 2, brake 15 metres later, 65 before the turn”", done.quote)
+        assertEquals("High confidence", done.confidence)
+        val outcome = assertNotNull(done.outcome)
+        assertTrue(outcome.startsWith("Braked at "), outcome)
+        assertEquals(
+            listOf(
+                CueTime("Corner 0.18 s faster than before the cue", CueVerdictTone.Gain),
+                CueTime("Corner 0.12 s slower than the target", CueVerdictTone.Loss),
+            ),
+            done.times,
+        )
 
-        val notYet = ReviewedCue(corner, result(improved = false)).card()
-        assertEquals("Not yet" to CueVerdictTone.Loss, notYet.verdict to notYet.tone)
+        val unmoved = result(improved = false).let { it.copy(after = it.after.copy(brakeAt = 480.0)) }
+        assertEquals("Not done", ReviewedCue(corner, unmoved).card().verdict)
 
         val waiting = ReviewedCue(corner, null).card()
         assertEquals("No pass after" to CueVerdictTone.Plain, waiting.verdict to waiting.tone)
