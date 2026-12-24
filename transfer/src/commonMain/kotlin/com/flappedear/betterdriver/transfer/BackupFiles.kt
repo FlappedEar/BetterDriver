@@ -275,13 +275,15 @@ class BackupRestorer(private val root: String, private val staging: String) {
      * them all with what it is given, and may be called again by [finishPending] (the iOS app has
      * none: both stay empty). [beforeCommit] runs after everything is prepared and before anything
      * changes; it throws to stop (for example when a session started recording meanwhile). The backup
-     * is used up either way.
+     * is used up either way. [onCommitted] records the counts for a retry of the same swap.
      */
+    @Suppress("LongParameterList") // Keep the commit notification separate from the preflight and preference writer.
     fun restore(
         backup: StagedBackup,
         mode: RestoreMode,
         prefsHere: Map<String, Any?> = emptyMap(),
         beforeCommit: () -> Unit = {},
+        onCommitted: (RestoreResult) -> Unit = {},
         writePrefs: (Map<String, Any>) -> Unit = {},
     ): RestoreResult {
         var committed = false
@@ -301,6 +303,7 @@ class BackupRestorer(private val root: String, private val staging: String) {
                 if (original != liveFiles()) throw IOException("Data changed during restore. Try again.")
                 CoreFiles.writeTextAtomically(commitFile, mode.name)
                 committed = true
+                onCommitted(result)
                 apply(writePrefs)
             }
             return result

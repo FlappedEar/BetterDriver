@@ -50,6 +50,7 @@ data class RestoreResult(
     /** Coach and calibration files added or replaced. */
     val filesRestored: Int = 0,
     val prefsChanged: Boolean = false,
+    val recovered: Boolean = false,
 )
 
 /**
@@ -313,10 +314,11 @@ object BackupTexts {
             if (r.filesRestored > 0 || r.prefsChanged) add("settings restored")
         }
         val kept = if (r.sessionsKept > 0) " " + plural(r.sessionsKept, "session") + " already here kept." else ""
+        val done = if (r.recovered) "Restored after retry" else "Restored"
         return if (parts.isEmpty()) {
-            "Restored. Everything in the backup was already here.$kept"
+            "$done. Everything in the backup was already here.$kept"
         } else {
-            "Restored: " + parts.joinToString(", ") + "." + kept
+            "$done: " + parts.joinToString(", ") + "." + kept
         }
     }
 
