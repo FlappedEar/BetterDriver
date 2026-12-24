@@ -9,6 +9,7 @@ import com.flappedear.betterdriver.timing.gear.Gearbox
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** The review measures a cue by what it asked for: the gear, the way back to the throttle (FBBD-556). */
@@ -122,6 +123,36 @@ class CueMeasureCardsTest {
     @Test
     fun aThrottlePointIsJudgedInMetres() {
         assertEquals("Done" to "Throttle 11 m earlier", review(Advice.Throttle(10)).said())
+    }
+
+    @Test
+    fun onlyAThrottlePointCueCanEarnCreditFromAnEarlierPickupAlone() {
+        val quicker = after.copy(timeMicros = before.timeMicros - 200_000)
+        fun result(advice: Advice, also: Advice? = null): CueResult {
+            val cue = Cue(1, 0, 5, CueKind.Corner, "Test", 2, advice, before, also = also)
+            return CueResult(
+                1, cue, quicker, improved(cue, before, quicker, box), 200_000, Confidence.HIGH,
+                outcomeOf(cue, before, quicker, corner, Confidence.HIGH, box),
+            )
+        }
+        val throttle = result(Advice.Throttle(10))
+        val exercise = result(Advice.BrakeToThrottle())
+        val combined = result(Advice.Gear(2), Advice.BrakeToThrottle())
+        for (r in listOf(exercise, combined)) {
+            assertTrue(r.improved) // Keep older readers' pickup flag in the event.
+            val logged = assertNotNull(CoachEvents.parseResult(CoachEvents.resultText(r)))
+            assertTrue(logged.improved)
+            assertEquals(Move.NoData, logged.move)
+            assertEquals(Move.NoData, r.liveMove)
+            assertEquals(Move.NoData, r.copy(outcome = null).liveMove)
+        }
+        for (book in listOf(Phrases, PolishPhrases)) {
+            val lines = CoachLines(book)
+            assertTrue(lines.result(throttle).praise)
+            assertTrue(lines.result(throttle.copy(outcome = null)).praise)
+            assertFalse(lines.result(exercise).praise)
+            assertFalse(lines.result(combined).praise)
+        }
     }
 
     @Test
