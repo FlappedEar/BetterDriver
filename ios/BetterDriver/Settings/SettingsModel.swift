@@ -129,6 +129,7 @@ final class SettingsModel: ObservableObject {
 
     /// Applies a change to the setup and saves it.
     func update(_ change: (Setup) -> Setup) {
+        guard RestoreGate.shared.canWrite else { return }
         let next = change(setup)
         guard next != setup else { return }
         setup = next
@@ -136,6 +137,7 @@ final class SettingsModel: ObservableObject {
     }
 
     func updateCoach(_ change: (CoachSettings) -> CoachSettings) {
+        guard RestoreGate.shared.canWrite else { return }
         let next = change(coach)
         guard next != coach else { return }
         coach = next

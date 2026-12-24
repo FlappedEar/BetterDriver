@@ -51,7 +51,7 @@ final class TracksModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private func save(_ open: @escaping (Track) -> Void, _ make: @escaping () throws -> Track) {
-        Task.detached {
+        RestoreGate.shared.write {
             do {
                 let track = try make()
                 await MainActor.run {
