@@ -285,6 +285,8 @@ object CoachEvents {
         append(" conf=").append(r.confidence.name)
         r.outcome?.let { o ->
             append(" move=").append(o.move.code).append(" problem=").append(o.problem.code)
+            // The passes in the log do not say how well they were measured, so the answer is kept.
+            if (o.toTargetMicros != null) append(" comparable=").append(o.reliable)
             // The passes carry no engine speed: the gear cannot be worked out from the log (FBBD-556).
             o.gearBefore?.let { append(" gear_before=").append(it) }
             o.gear?.let { append(" gear=").append(it) }
@@ -326,8 +328,9 @@ object CoachEvents {
      * A result read back: the cue's [seq], the pass after it, whether it improved, the gain, and how
      * far the pass after it can be trusted ([confidence], FBBD-177). Whether the cue was carried out,
      * where that could be told, and whether its problem was gone ([move], [problem], FBBD-532) are null
-     * in a result logged before. [gear] and [gearBefore] (FBBD-556) as in [CueOutcome], null in one
-     * logged before too.
+     * in a result logged before. [comparable]: the pass and the target were both measured well enough to
+     * say the target was beaten ([CueOutcome.reliable]); null without a target or logged before.
+     * [gear] and [gearBefore] (FBBD-556) as in [CueOutcome], null in one logged before too.
      */
     data class Result(
         val seq: Int,
@@ -337,6 +340,7 @@ object CoachEvents {
         val confidence: Confidence,
         val move: Move? = null,
         val problem: Problem? = null,
+        val comparable: Boolean? = null,
         val gear: Int? = null,
         val gearBefore: Int? = null,
     )
@@ -354,6 +358,7 @@ object CoachEvents {
             confidence = Confidence.parse(f["conf"]) ?: Confidence.MEDIUM,
             move = Move.parse(f["move"]),
             problem = Problem.parse(f["problem"]),
+            comparable = f["comparable"]?.toBooleanStrictOrNull(),
             gear = f["gear"]?.toIntOrNull(),
             gearBefore = f["gear_before"]?.toIntOrNull(),
         )

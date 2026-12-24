@@ -132,7 +132,10 @@ private val Advice.readFromAfterAlone: Boolean
 private fun tells(ask: Advice, pass: CornerPass, gearbox: Gearbox?): Boolean = when (ask) {
     is Advice.BrakeLater, is Advice.BrakeEarlier, is Advice.CarrySpeed -> true
     is Advice.Line -> pass.apexOffsetMeters != null && ask.turn != Turn.Straight
-    is Advice.Throttle, is Advice.BrakeToThrottle -> pass.pickupAt != null
+    is Advice.Throttle -> pass.pickupAt != null
+    // Its measure is the time off both pedals, which a pass does not carry (FBBD-556): the throttle coming
+    // back earlier does not tell, the brake may have been let off earlier still.
+    is Advice.BrakeToThrottle -> false
     is Advice.Steer -> when (ask.what) {
         SteerAdvice.Less -> pass.steering?.pushDeg != null
         is SteerAdvice.OpenEarlier -> pass.steering?.unwindAt != null
@@ -204,8 +207,9 @@ internal class SettledAsks {
     }
 
     /**
-     * [recentAdvice] without what is settled. A settled brake point is read as the target's, so what else
-     * the pass does differently at the entry, its apex speed, can still be asked for.
+     * [recentAdvice] without what is settled. A brake point whose advice is settled is read as the
+     * target's, so what else the pass does differently at the entry, its apex speed, can still be asked
+     * for. Only the way the pass is off now counts: braking too deep since "later" was settled is new.
      */
     @Suppress("LongParameterList") // As recentAdvice.
     fun advice(
@@ -216,9 +220,8 @@ internal class SettledAsks {
         plannedGear: Int?,
         gearbox: Gearbox?,
     ): List<Advice> {
-        val brake = settled.any { (a, _) ->
-            a.isBrakePoint && holds(a, last, target, corner, gearbox)
-        }
+        val entry = advise(usual, target, corner)
+        val brake = entry != null && entry.isBrakePoint && holds(entry, last, target, corner, gearbox)
         val l = if (brake) last.copy(brakeAt = target.brakeAt) else last
         val u = if (usual === last) l else if (brake) usual.copy(brakeAt = target.brakeAt) else usual
         return recentAdvice(u, l, target, corner, plannedGear, gearbox) { !holds(it, last, target, corner, gearbox) }

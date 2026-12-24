@@ -76,7 +76,8 @@ internal interface ReviewWords {
 
     /**
      * Where he went back on throttle after the brake (FBBD-556): "Back on throttle 11 m earlier than
-     * before", without [n] "earlier than before"; null [earlier] for the same point.
+     * before, time between the pedals not measured", without [n] "earlier than before"; null [earlier]
+     * for the same point.
      */
     fun backOnThrottle(earlier: Boolean?, n: Int?): String
 
@@ -189,7 +190,7 @@ internal object EnglishReview : ReviewWords {
         null -> same(true)
         true -> "${amount(n, "m")}earlier than before"
         false -> "${amount(n, "m")}later than before"
-    }
+    } + ", time between the pedals not measured"
 
     override val throttleUnknown = "Back on throttle: no data"
 
@@ -310,7 +311,7 @@ internal object PolishReview : ReviewWords {
         null -> same(true)
         true -> "${amount(n, "m")}wcześniej niż poprzednio"
         false -> "${amount(n, "m")}później niż poprzednio"
-    }
+    } + ", czas między pedałami niezmierzony"
 
     override val throttleUnknown = "Powrót na gaz: brak danych"
 

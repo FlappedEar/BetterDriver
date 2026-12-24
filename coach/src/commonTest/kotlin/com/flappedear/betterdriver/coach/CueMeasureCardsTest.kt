@@ -81,24 +81,30 @@ class CueMeasureCardsTest {
         assertEquals(0, third.judged)
     }
 
+    /** The throttle back earlier is said in metres; the time between the pedals, what was asked, is not known. */
     @Test
     fun exerciseCardDescribesThrottlePickup() {
         val ask = Advice.BrakeToThrottle()
-        for (old in listOf(false, true)) {
-            assertEquals("Done" to "Back on throttle 11 m earlier than before", review(ask, old = old).said())
-            val pl = review(ask, polish = true, old = old)
-            assertEquals("Zrobione" to "Powrót na gaz 11 m wcześniej niż poprzednio", pl.said())
-            val later = after.copy(pickupAt = 590.0)
-            assertEquals("Not done" to "Back on throttle 6 m later than before", review(ask, later, old = old).said())
-            val same = after.copy(pickupAt = 584.0)
-            assertEquals(
-                "Nie zrobione" to "Powrót na gaz w tym samym miejscu co poprzednio",
-                review(ask, same, polish = true, old = old).said(),
-            )
+        val passes = listOf(
+            after to ("11 m earlier than before" to "11 m wcześniej niż poprzednio"),
+            after.copy(pickupAt = 590.0) to ("6 m later than before" to "6 m później niż poprzednio"),
+            after.copy(pickupAt = 584.0) to
+                ("at the same point as before" to "w tym samym miejscu co poprzednio"),
+        )
+        for ((pass, words) in passes) {
+            val en = "Back on throttle ${words.first}, time between the pedals not measured"
+            val pl = "Powrót na gaz ${words.second}, czas między pedałami niezmierzony"
+            for (old in listOf(false, true)) {
+                val card = review(ask, pass, old = old)
+                assertEquals("No data" to en, card.said())
+                assertEquals("Brak danych" to pl, review(ask, pass, polish = true, old = old).said())
+                assertEquals(0, card.judged)
+                assertFalse("done" in card.summary, card.summary)
+            }
         }
         // Not measured well enough for a number.
-        val vague = review(ask, confidence = Confidence.MEDIUM).said()
-        assertEquals("Done" to "Back on throttle earlier than before", vague)
+        val vague = review(ask, confidence = Confidence.MEDIUM).said().second.orEmpty()
+        assertTrue(vague.startsWith("Back on throttle earlier than before"), vague)
     }
 
     @Test
@@ -110,6 +116,12 @@ class CueMeasureCardsTest {
             val pl = review(Advice.BrakeToThrottle(), after.copy(pickupAt = null), polish = true, old = old)
             assertEquals("Brak danych" to "Powrót na gaz: brak danych", pl.said())
         }
+    }
+
+    /** "Throttle earlier" does ask for the point, so there the metres do judge it. */
+    @Test
+    fun aThrottlePointIsJudgedInMetres() {
+        assertEquals("Done" to "Throttle 11 m earlier", review(Advice.Throttle(10)).said())
     }
 
     @Test
@@ -130,10 +142,14 @@ class CueMeasureCardsTest {
             assertEquals("No data" to "Braked 10 m later: done · Gear: no data", part.said())
             assertEquals(0, part.judged)
         }
-        assertEquals(
-            "Done" to "In second gear, third before: done · Back on throttle 11 m earlier than before: done",
-            review(Advice.Gear(2), also = Advice.BrakeToThrottle()).said(),
-        )
+        // The gear is known, the time between the pedals never is; a part not done still decides.
+        val pedals = Advice.BrakeToThrottle()
+        val both = review(Advice.Gear(2), also = pedals)
+        val throttle = "Back on throttle 11 m earlier than before, time between the pedals not measured"
+        assertEquals("No data" to "In second gear, third before: done · $throttle", both.said())
+        assertEquals(0, both.judged)
+        assertEquals("No data", review(brake, braked, also = pedals, old = true).said().first)
+        assertEquals("Not done", review(Advice.Gear(2), after.copy(apexRpm = 4800.0), also = pedals).said().first)
     }
 
     /** No card about the gear or the throttle speaks of the brake point, or gives seconds to a move. */
