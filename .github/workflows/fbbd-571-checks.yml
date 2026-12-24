@@ -1,4 +1,4 @@
-name: FBBD-571 verification
+name: FBBD-571 multiplatform verification
 on:
   push:
     branches: [codex/fbbd-571-corner-dynamics]
@@ -68,5 +68,8 @@ jobs:
                   suite = ElementTree.parse(report).getroot()
                   counts = [int(suite.get(key, "0")) for key in ["tests", "failures", "errors", "skipped"]]
                   totals = [a + b for a, b in zip(totals, counts)]
+                  for test in suite.iter("testcase"):
+                      if test.find("skipped") is not None:
+                          print("Linux skip", suite.get("name"), test.get("name"))
               print("Linux totals", str(folder), totals)
           PY

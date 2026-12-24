@@ -2,6 +2,8 @@
 
 package com.flappedear.betterdriver.analysis.real
 
+import com.flappedear.betterdriver.analysis.data.TelemetryChannel
+import com.flappedear.betterdriver.analysis.data.TelemetrySession
 import com.flappedear.betterdriver.analysis.line.CornerAdvice
 import com.flappedear.betterdriver.analysis.line.DayPlan
 import com.flappedear.betterdriver.analysis.line.DayPlanStore
@@ -9,16 +11,19 @@ import com.flappedear.betterdriver.analysis.line.LapWheel
 import com.flappedear.betterdriver.analysis.line.LineObservation
 import com.flappedear.betterdriver.analysis.line.LinePlan
 import com.flappedear.betterdriver.analysis.line.LinePlanStore
+import com.flappedear.betterdriver.analysis.line.MotionProbe
 import com.flappedear.betterdriver.analysis.line.PlanAdvice
 import com.flappedear.betterdriver.analysis.line.PlanCorner
 import com.flappedear.betterdriver.analysis.line.PlanPass
 import com.flappedear.betterdriver.analysis.line.unresolved
 import com.flappedear.betterdriver.analysis.line.whileStable
+import com.flappedear.betterdriver.recorder.Provenance
 import com.flappedear.betterdriver.timing.steering.CornerPhase
 import com.flappedear.betterdriver.timing.steering.DynamicsEvent
 import com.flappedear.betterdriver.timing.steering.DynamicsEvidence
 import com.flappedear.betterdriver.timing.steering.DynamicsKind
 import com.flappedear.betterdriver.timing.steering.Intensity
+import com.flappedear.betterdriver.timing.steering.MotionAxis
 import com.flappedear.betterdriver.timing.steering.SteerAdvice
 import com.flappedear.betterdriver.timing.steering.SteeringModel
 import com.flappedear.betterdriver.timing.steering.SteeringPass
@@ -49,6 +54,23 @@ class PlanSteeringTest {
             trackId = "track", sessionId = "s1", sessionStartUtcMillis = 1L,
             referenceLapNumber = 4, referenceLapSeconds = 100.0, laps = 4, sessions = 1, corners = listOf(corner),
         )
+    }
+
+    @Test
+    fun `the line uses the latest packet at or before the station without interpolation or stale repeats`() {
+        val wheel = TelemetryChannel(
+            "obd_steering_angle", doubleArrayOf(1.0, 1.1), doubleArrayOf(42.0, -9.0), "deg", Provenance.MEASURED_CAN,
+        )
+        val session = TelemetrySession(mapOf(wheel.name to wheel), emptyMap())
+        val probe = MotionProbe(session, wheel)
+        fun at(t: Double) = probe.at(t)[MotionAxis.WheelDeg]
+        assertNull(at(0.99))
+        assertEquals(42.0, at(1.0)?.value)
+        assertEquals(42.0, at(1.08)?.value)
+        assertEquals(80_000L, at(1.08)?.ageUs)
+        assertEquals(-9.0, at(1.1)?.value)
+        assertEquals(0L, at(1.1)?.ageUs)
+        assertNull(at(1.26))
     }
 
     @Test

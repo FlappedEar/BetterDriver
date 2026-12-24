@@ -3,6 +3,7 @@ package com.flappedear.betterdriver.analysis.line
 import com.flappedear.betterdriver.analysis.data.Aliases
 import com.flappedear.betterdriver.analysis.data.TelemetryChannel
 import com.flappedear.betterdriver.analysis.data.TelemetrySession
+import com.flappedear.betterdriver.analysis.data.upperBound
 import com.flappedear.betterdriver.timing.steering.MotionAxis
 import com.flappedear.betterdriver.timing.steering.MotionFrame
 import com.flappedear.betterdriver.timing.steering.MotionReading
@@ -26,8 +27,7 @@ internal class MotionProbe(session: TelemetrySession, wheel: TelemetryChannel) {
     fun at(seconds: Double): MotionFrame {
         val samples = mutableMapOf<MotionAxis, MotionReading>()
         for ((channel, binding) in channels) {
-            val hit = channel.timestamps.binarySearch(seconds)
-            val index = if (hit < 0) -hit - 2 else hit
+            val index = upperBound(channel.timestamps, seconds) - 1
             if (index < 0) continue
             val age = (seconds * SecondUs).roundToLong() - (channel.timestamps[index] * SecondUs).roundToLong()
             binding.reading(channel.values[index], age)?.let { samples[binding.axis] = it }
