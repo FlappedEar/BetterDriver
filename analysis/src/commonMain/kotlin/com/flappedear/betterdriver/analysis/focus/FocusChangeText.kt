@@ -43,32 +43,40 @@ private fun phrase(c: FocusChange, precise: Boolean): String {
     }
 }
 
-/**
- * Why a focus corner names no change (FBBD-540), so the app never falls back to a sentence of its
- * own: too few passes to compare, or the [compared] braking, speeds and throttle alike, which leaves
- * the line. Nothing at Low confidence or without a reason.
- */
-fun noChangeText(reason: NoChangeReason?, compared: List<FocusMetric>, level: Confidence): String {
+/** State only what was comparable. Even a measured lateral difference is a hypothesis. */
+fun noChangeText(
+    reason: NoChangeReason?,
+    compared: List<FocusMetric>,
+    level: Confidence,
+    separatedLines: Boolean = false,
+): String {
     if (reason == null || level == Confidence.LOW) return ""
-    return when (reason) {
-        NoChangeReason.TooFewPasses -> "Too few passes to compare yet: drive it a few more laps."
-        NoChangeReason.SameDriving -> {
-            val parts = listOfNotNull(
-                "braking".takeIf { compared.any { it in BrakingMetrics } },
-                "speeds".takeIf { compared.any { it in SpeedMetrics } },
-                "throttle".takeIf { compared.any { it in ThrottleMetrics } },
-            )
-            val alike = if (parts.size == 1) parts[0] else parts.dropLast(1).joinToString(", ") + " and " + parts.last()
-            "${alike.replaceFirstChar { it.uppercase() }} alike on your fastest passes: the difference is in the line."
+    return when {
+        reason == NoChangeReason.TooFewPasses || compared.isEmpty() ->
+            "Too few passes to compare yet: drive it a few more laps."
+        else -> {
+            val readings = compared.distinct().joinToString(", ") { it.reading() }
+            val cause = if (separatedLines) {
+                "The paths differ beyond GPS accuracy. A different line may have contributed."
+            } else {
+                "The cause of the time difference is unclear."
+            }
+            "No clear change in $readings. $cause"
         }
     }
 }
 
-private val BrakingMetrics = setOf(
-    FocusMetric.BrakingPoint, FocusMetric.BrakeRelease, FocusMetric.BrakePressure, FocusMetric.PeakDeceleration,
-)
-private val SpeedMetrics = setOf(FocusMetric.EntrySpeed, FocusMetric.MinimumSpeed, FocusMetric.ExitSpeed)
-private val ThrottleMetrics = setOf(FocusMetric.Coasting, FocusMetric.ThrottlePickup)
+private fun FocusMetric.reading(): String = when (this) {
+    FocusMetric.BrakingPoint -> "braking point"
+    FocusMetric.MinimumSpeed -> "minimum speed"
+    FocusMetric.ExitSpeed -> "exit speed"
+    FocusMetric.EntrySpeed -> "entry speed"
+    FocusMetric.BrakeRelease -> "brake release"
+    FocusMetric.BrakePressure -> "brake pressure"
+    FocusMetric.PeakDeceleration -> "peak deceleration"
+    FocusMetric.Coasting -> "coasting time"
+    FocusMetric.ThrottlePickup -> "throttle pickup"
+}
 
 /**
  * "8 m ", "4 km/h ", "0.2 s ", "0.1 g ": the size of the difference, rounded to a whole number (one

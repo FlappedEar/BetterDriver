@@ -13,10 +13,8 @@ import kotlin.math.min
 // on and came off, how hard, the speed in, at the slowest point and out, how long the car rolled off
 // both pedals, and where the throttle went back on. A difference counts when it is beyond what the
 // channel repeats to and big enough to explain a real part of the time to gain, so a 0.1 s corner
-// names a few km/h or metres where a fixed threshold named nothing. When nothing differs the
-// comparison says why: too few passes to compare, or the same braking, speeds and throttle, which
-// leaves the line. Only the corner's own passes are read, so it holds on a real track with unnamed
-// corners and GPS alone as on a sim track with every pedal measured.
+// names a few km/h or metres where a fixed threshold named nothing. Similar readings only
+// describe the metrics compared. Position has its own evidence requirement (FBBD-557).
 
 /** A difference counts when it alone would explain this share of the time to gain. */
 const val ChangeExplainShare = 0.5
@@ -104,6 +102,9 @@ data class PassValues(
     val coastingSeconds: Double? = null,
     val coastingProvenance: String = "",
     val confidence: Confidence = Confidence.HIGH,
+    /** Signed lateral position at the same corner reference, and its horizontal uncertainty. */
+    val lineOffsetMeters: Double? = null,
+    val gpsAccuracyMeters: Double? = null,
 )
 
 /**
@@ -125,10 +126,7 @@ enum class NoChangeReason(val code: String) {
     /** Too few passes with values to compare: drive it more before a change can be named. */
     TooFewPasses("tooFewPasses"),
 
-    /**
-     * Braking, speeds and throttle compared and alike: the time is in the line (where the car is on
-     * the road), which the comparison does not read from GPS.
-     */
+    /** Legacy code for no detectable change in the compared metrics. The cause remains open. */
     SameDriving("sameDriving"),
 }
 
@@ -143,6 +141,7 @@ data class PassComparison(
     val compared: List<FocusMetric>,
     val gainSeconds: Double?,
     val noChange: NoChangeReason?,
+    val separatedLines: Boolean = false,
 ) {
     companion object {
         val TooFew = PassComparison(emptyList(), emptyList(), null, NoChangeReason.TooFewPasses)
@@ -292,7 +291,27 @@ fun comparePasses(
         ordered.isEmpty() -> NoChangeReason.TooFewPasses
         else -> NoChangeReason.SameDriving
     }
-    return PassComparison(changes, ordered, gain, reason)
+    val separated = reason == NoChangeReason.SameDriving && gain != null && separatedLines(faster, other)
+    return PassComparison(changes, ordered, gain, reason, separated)
+}
+
+/** A line hypothesis needs repeated positions. Even the closest passes of the two groups
+ * must remain separated once each reading is widened by its own GPS uncertainty. */
+private fun separatedLines(faster: List<PassValues>, other: List<PassValues>): Boolean {
+    fun band(group: List<PassValues>): ClosedFloatingPointRange<Double>? {
+        if (group.size < MinimumSupportingLaps) return null
+        val ranges = group.mapNotNull { pass ->
+            val position = pass.lineOffsetMeters?.takeIf(Double::isFinite)
+            val error = pass.gpsAccuracyMeters?.takeIf { it.isFinite() && it > 0.0 }
+            if (position == null || error == null || pass.confidence == Confidence.LOW) null
+            else (position - error)..(position + error)
+        }
+        return if (ranges.size == group.size) ranges.minOf { it.start }..ranges.maxOf { it.endInclusive } else null
+    }
+    val fast = band(faster)
+    val rest = band(other)
+    if (fast == null || rest == null) return false
+    return fast.endInclusive < rest.start || rest.endInclusive < fast.start
 }
 
 /** The values of [passes] that [value] gives, finite, with the lowest confidence of the passes they come from. */

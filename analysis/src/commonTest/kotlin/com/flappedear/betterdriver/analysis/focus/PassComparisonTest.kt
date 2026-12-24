@@ -91,6 +91,34 @@ class PassComparisonTest {
     }
 
     @Test
+    fun aSingleMatchingSpeedDoesNotEstablishCause() {
+        fun pass(seconds: Double) = PassValues(seconds, minimumSpeed = 100.0, speedUnit = "km/h")
+        val info = comparePasses(List(2) { pass(7.0) }, List(3) { pass(7.4) }, 0.4)
+        val text = noChangeText(info.noChange, info.compared, Confidence.HIGH)
+        assertEquals("No clear change in minimum speed. The cause of the time difference is unclear.", text)
+        check("the difference is in the line" !in text) { "${info.compared} / $text" }
+    }
+
+    @Test
+    fun onlyDistinctRepeatedPathsBeyondBothGpsErrorsSupportALineHypothesis() {
+        val fast = PassValues(
+            7.0, minimumSpeed = 100.0, speedUnit = "km/h", lineOffsetMeters = -1.0, gpsAccuracyMeters = 1.0,
+        )
+        val other = fast.copy(seconds = 7.4, lineOffsetMeters = 1.5)
+        fun text(second: PassValues): String {
+            val c = comparePasses(listOf(fast, fast), listOf(other, second), 0.4)
+            return noChangeText(c.noChange, c.compared, Confidence.HIGH, c.separatedLines)
+        }
+        assertTrue("line may have contributed" in text(other))
+        assertFalse("line" in text(other.copy(lineOffsetMeters = 1.0)))
+        assertFalse("line" in text(other.copy(gpsAccuracyMeters = null)))
+        assertFalse("line" in text(other.copy(gpsAccuracyMeters = 0.0)))
+        assertFalse("line" in text(other.copy(lineOffsetMeters = Double.NaN)))
+        assertFalse("line" in text(other.copy(confidence = Confidence.LOW)))
+        assertFalse("line" in text(other.copy(lineOffsetMeters = -3.0)))
+    }
+
+    @Test
     fun gpsOnlyBrakingPointsNeedFiveMetresAndCarryNoNumber() {
         // A real track with GPS alone: braking inferred from the deceleration, no pedals.
         fun gps(seconds: Double, braking: Double) = PassValues(
@@ -116,14 +144,14 @@ class PassComparisonTest {
     }
 
     @Test
-    fun nothingDifferentSaysTheLineAndTooFewSaysSo() {
+    fun nothingDifferentNamesOnlyTheComparedMetricsAndTooFewSaysSo() {
         val alike = (0..5).map { pass(7.0 + it * 0.03) }
         val c = comparePasses(alike.take(2), alike.drop(2), gainOf(alike.take(2), alike.drop(2)))
         assertEquals(NoChangeReason.SameDriving, c.noChange)
-        assertEquals(
-            "Braking, speeds and throttle alike on your fastest passes: the difference is in the line.",
-            noChangeText(c.noChange, c.compared, Confidence.HIGH),
-        )
+        val explanation = noChangeText(c.noChange, c.compared, Confidence.HIGH)
+        assertTrue("braking point" in explanation && "minimum speed" in explanation)
+        assertTrue("throttle pickup" in explanation && "unclear" in explanation)
+        assertFalse("line" in explanation)
         val few = comparePasses(alike.take(2), alike.drop(5), 0.1)
         assertEquals(NoChangeReason.TooFewPasses, few.noChange)
         assertEquals(

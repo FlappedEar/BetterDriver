@@ -100,8 +100,8 @@ data class FocusChange(
  * has done on two laps at least ([cornerTimeAvailable]), and the time the focus area measured (the
  * best lap's gap, or the median repeated loss); null when neither is known.
  * [changes] compare the [fasterLaps] fastest usable passes with the [otherLaps] others
- * ([comparePasses], FBBD-540); when none, [noChange] says why (too few passes, or the same driving:
- * the line) and [compared] what was alike. [what] says it in words: with numbers at High
+ * ([comparePasses], FBBD-540). When none, [noChange] says why and [compared] identifies the
+ * measurements. [what] says it in words, with numbers at High
  * confidence, without below.
  */
 data class NextFocus(
@@ -207,7 +207,7 @@ private fun focusOf(analysis: SessionAnalysis, c: Candidate, role: FocusRole): N
     val changes = comparison.changes
     val level = graded.confidence.level
     val what = if (changes.isEmpty()) {
-        noChangeText(comparison.noChange, comparison.compared, level)
+        noChangeText(comparison.noChange, comparison.compared, level, comparison.separatedLines)
     } else {
         groups?.let { changeText(changes, it.faster.size, it.other.size, level) }.orEmpty()
     }
