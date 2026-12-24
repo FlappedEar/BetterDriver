@@ -28,6 +28,7 @@ import com.flappedear.betterdriver.recorder.Recording
 import com.flappedear.betterdriver.recorder.RecordingEnd
 import com.flappedear.betterdriver.recorder.RecordingStopText
 import com.flappedear.betterdriver.recorder.SessionInfo
+import com.flappedear.betterdriver.recorder.SessionStop
 import com.flappedear.betterdriver.recorder.fake.FakeGnssSource
 import com.flappedear.betterdriver.recorder.live.LiveFixAge
 import com.flappedear.betterdriver.recorder.live.receiverFixAge
@@ -213,6 +214,9 @@ class RecorderService : Service() {
     /** The coach line, for the running recording (FBBD-98). Main thread. */
     private var coachStatus: CoachStatus = CoachStatus.None
 
+    /** Main thread. Survives clearing the active recording and a new start request. */
+    private var lastStop: SessionStop? = null
+
     /** The session a restart after a kill carries on from, for the next recording to name (FBBD-183). */
     @Volatile
     private var restartOf: String? = null
@@ -349,6 +353,10 @@ class RecorderService : Service() {
     }
 
     private fun stopRecording() {
+        active?.let {
+            lastStop = SessionStop(it.recording.id)
+            clients.broadcast()
+        }
         // Cleared first, so a process death while stopping does not start a new session.
         wanted.edit().putBoolean(KeyWanted, false).commit()
         control.execute {
@@ -370,6 +378,7 @@ class RecorderService : Service() {
         ended.coach?.unbind()
         ended.device.stop()
         cameraWatch.forget()
+        lastStop = SessionStop(recording.id, reason)
         active = null
         DebugLog.i(Tag, "recording ${recording.id} ended: $reason")
         DebugLog.session = null
@@ -409,6 +418,10 @@ class RecorderService : Service() {
         }
         if (a != null) putSensorStatus(state)
         a?.timing?.state?.let { RecorderProtocol.putTiming(state, it) }
+        lastStop?.let {
+            state.putString(RecorderProtocol.KEY_STOP_SESSION, it.id)
+            state.putString(RecorderProtocol.KEY_STOP_REASON, it.reason)
+        }
         lastError?.let { state.putString(RecorderProtocol.KEY_ERROR, it) }
         return state
     }

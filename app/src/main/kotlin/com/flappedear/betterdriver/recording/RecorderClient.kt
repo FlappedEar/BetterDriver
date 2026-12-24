@@ -21,6 +21,7 @@ import com.flappedear.betterdriver.core.ble.hr.HeartRateStatus
 import com.flappedear.betterdriver.core.ble.tpms.TpmsStatus
 import com.flappedear.betterdriver.gopro.GoPros
 import com.flappedear.betterdriver.obd.ObdStatus
+import com.flappedear.betterdriver.recorder.SessionStop
 import com.flappedear.betterdriver.recorder.live.LiveSnapshot
 import com.flappedear.betterdriver.recorder.log.DebugLog
 import com.flappedear.betterdriver.setup.VideoMode
@@ -55,6 +56,7 @@ data class RecorderState(
     val heartRate: HeartRateStatus? = null,
     /** The recording's TPMS bridge for the status strip (FBBD-444), or null while it shows nothing. */
     val tyres: TpmsStatus? = null,
+    val stop: SessionStop? = null,
 ) {
     val recording: Boolean get() = live != null && live.stoppedReason == null
 }
@@ -90,10 +92,14 @@ class RecorderClient private constructor(private val context: Context) {
         val live = RecorderProtocol.fromBundle(msg.data)
         val error = msg.data.getString(RecorderProtocol.KEY_ERROR)
         val answered = live != null || error != null
+        val receipt = msg.data.getString(RecorderProtocol.KEY_STOP_SESSION)?.let {
+            SessionStop(it, msg.data.getString(RecorderProtocol.KEY_STOP_REASON))
+        }
         state = RecorderState(
             connected = true,
             live = live,
             starting = state.starting && !answered,
+            stop = state.stop?.update(live?.sessionId, receipt) ?: receipt,
             // A local error (the recorder died) stays until a recording runs or the recorder reports its own.
             error = error ?: state.error.takeIf { live == null },
             camera = msg.data.getString(RecorderProtocol.KEY_CAMERA_STATUS)?.let {
@@ -145,7 +151,7 @@ class RecorderClient private constructor(private val context: Context) {
         override fun onServiceDisconnected(name: ComponentName) {
             service = null
             UiChecks.recorder = null
-            val error = if (state.recording) "The recorder stopped unexpectedly. The session is saved." else state.error
+            val error = if (state.recording) "The recorder stopped unexpectedly. Checking the session." else state.error
             state = RecorderState(connected = false, error = error)
             GoPros.get(context).onRecorderState(null, 0L, null)
             UiChecks.follow(null, null)
@@ -251,6 +257,7 @@ class RecorderClient private constructor(private val context: Context) {
         }
         try {
             context.startService(Intent(context, RecorderService::class.java).setAction(RecorderProtocol.ACTION_STOP))
+            state.live?.let { state = state.copy(stop = SessionStop(it.sessionId)) }
         } catch (e: IllegalStateException) {
             state = state.copy(error = "Could not stop recording: ${e.message}")
         }

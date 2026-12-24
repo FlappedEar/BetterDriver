@@ -53,6 +53,10 @@ internal object RecorderProtocol {
     /** In a [MSG_STATE] bundle: why the last start failed, if it did. */
     const val KEY_ERROR = "error"
 
+    /** The session being saved or most recently stopped. Only a final result has a reason. */
+    const val KEY_STOP_SESSION = "stopSession"
+    const val KEY_STOP_REASON = "stopReason"
+
     /**
      * In a [MSG_STATE] bundle while recording: System.nanoTime() at session time 0. Cameras in other
      * processes use it to stamp their reports on the session clock (CLOCK_MONOTONIC is shared).
