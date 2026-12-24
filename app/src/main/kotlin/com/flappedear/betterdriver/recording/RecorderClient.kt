@@ -27,6 +27,9 @@ import com.flappedear.betterdriver.setup.VideoMode
 import com.flappedear.betterdriver.sharing.AppDataGate
 import com.flappedear.betterdriver.timing.live.LiveTimingState
 
+/** The car selected at START. Legacy starts and test recordings may have only a label. */
+data class CarRef(val name: String, val id: String? = null)
+
 /** What the UI knows about the recorder process. */
 data class RecorderState(
     /** Bound to the recorder process. */
@@ -182,12 +185,11 @@ class RecorderClient private constructor(private val context: Context) {
      * camera service start from the foreground.
      */
     fun start(
-        car: String,
+        car: CarRef,
         track: String,
         gnss: GnssRef?,
         phoneVideo: VideoMode? = null,
         sensors: List<SensorRef> = emptyList(),
-        carId: String? = null,
     ) {
         val refused = when {
             gnss == null -> RecorderService.NoReceiver
@@ -203,8 +205,8 @@ class RecorderClient private constructor(private val context: Context) {
         state = state.copy(starting = true, error = null)
         val intent = Intent(context, RecorderService::class.java)
             .setAction(RecorderProtocol.ACTION_START)
-            .putExtra(RecorderProtocol.EXTRA_CAR, car)
-            .putExtra(RecorderProtocol.EXTRA_CAR_ID, carId)
+            .putExtra(RecorderProtocol.EXTRA_CAR, car.name)
+            .putExtra(RecorderProtocol.EXTRA_CAR_ID, car.id)
             .putExtra(RecorderProtocol.EXTRA_TRACK, track)
             .putExtra(RecorderProtocol.EXTRA_RACEBOX_ADDRESS, gnss.address)
             .putExtra(RecorderProtocol.EXTRA_RACEBOX_NAME, gnss.name)

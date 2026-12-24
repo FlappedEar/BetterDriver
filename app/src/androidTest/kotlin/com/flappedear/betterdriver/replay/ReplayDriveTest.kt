@@ -35,6 +35,7 @@ import com.flappedear.betterdriver.recorder.SampleSet
 import com.flappedear.betterdriver.recorder.live.GnssState
 import com.flappedear.betterdriver.recorder.store.SessionState
 import com.flappedear.betterdriver.recording.DemoReplay
+import com.flappedear.betterdriver.recording.CarRef
 import com.flappedear.betterdriver.recording.GnssRef
 import com.flappedear.betterdriver.recording.RecorderClient
 import com.flappedear.betterdriver.setup.EquipmentModel
@@ -150,7 +151,7 @@ class ReplayDriveTest {
         d.openApp()
         // The runner's speed before the drive, outside the recording (FBBD-461).
         val speed = speedMillis()
-        d.instrumentation.runOnMainSync { RecorderClient.get(d.app).start(CarName, "", GnssRef.DemoTrack) }
+        d.instrumentation.runOnMainSync { RecorderClient.get(d.app).start(CarRef(CarName), "", GnssRef.DemoTrack) }
         val live = checkNotNull(
             d.waitForRecorder("the recording with live GNSS", StartTimeoutMs) {
                 it.recording && it.live?.gnss == GnssState.Ok

@@ -39,6 +39,7 @@ import com.flappedear.betterdriver.feature.track.TrackScreen
 import com.flappedear.betterdriver.gopro.GoPros
 import com.flappedear.betterdriver.gopro.rememberGoProFilePicker
 import com.flappedear.betterdriver.recorder.log.DebugLog
+import com.flappedear.betterdriver.recording.CarRef
 import com.flappedear.betterdriver.recording.GnssSound
 import com.flappedear.betterdriver.recording.SensorKind
 import com.flappedear.betterdriver.recording.SensorRef
@@ -289,11 +290,10 @@ private fun Drive(
                 // Only what this session uses starts (UI-36): its receiver, its car, its cameras (FBBD-83).
                 val gnss = active.gnss?.let(::gnssRefOf)
                 recorder.start(
-                    active.car?.name.orEmpty(),
+                    CarRef(active.car?.name.orEmpty(), active.car?.id),
                     // Only a fresh position names the session: a stale one could name last weekend's circuit.
                     track = tracks.here?.takeIf { it.fresh() }?.detection?.placeName.orEmpty(),
                     gnss,
-                    carId = active.car?.id,
                     phoneVideo = active.cameras.firstOrNull { it.model == EquipmentModel.PHONE_CAMERA }
                         ?.videoMode
                         ?.takeIf { prefs.cameraGranted() },
