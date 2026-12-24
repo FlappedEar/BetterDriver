@@ -133,50 +133,61 @@ class TileLoader(
     /** Google's copyright text by viewport square ("z/x/y"); "" while it is asked for. io threads. */
     private val copyrights = ConcurrentHashMap<String, String>()
 
+    private val keyIo = Executors.newSingleThreadExecutor { r -> Thread(r, "map-keys").apply { isDaemon = true } }
+    var keyError by mutableStateOf(false)
+        private set
+
+    fun dismissKeyError() {
+        keyError = false
+    }
+
     init {
-        io.execute {
-            val key = readKey(keyFile)
-            if (key != null) main.post { mapTilerKey = key }
+        keyIo.execute {
             synchronized(budgetLock) { budget = GoogleTileBudget.read(readText(budgetFile)) }
-            val google = readKey(googleKeyFile)
-            if (google != null) {
-                main.post {
-                    googleKey = google
-                    ensureGoogle()
-                }
+            loadKey(keyFile) { mapTilerKey = it }
+            loadKey(googleKeyFile) {
+                googleKey = it
+                ensureGoogle()
             }
+        }
+        io.execute {
             // GUGiK orthophoto tiles from before FBBD-230, no longer shown.
             File(cacheDir, "gugik-orto").deleteRecursively()
             trimDisk()
         }
     }
 
-    /** Keeps [key] for MapTiler's satellite map; a blank key removes it. Main thread. */
-    fun updateMapTilerKey(key: String) {
-        val value = key.trim().takeIf { it.isNotEmpty() }
+    private fun loadKey(file: File?, apply: (String) -> Unit) {
+        if (file != null) {
+            runCatching { MapKeyFile(file).read() }
+                .onSuccess { key -> if (key != null) main.post { apply(key) } }
+                .onFailure { main.post { keyError = true } }
+        }
+    }
+
+    private fun saveKey(file: File?, text: String, apply: (String?) -> Unit) {
+        val key = text.trim().takeIf { it.isNotEmpty() }
+        if (file == null) {
+            apply(key)
+        } else {
+            keyIo.execute {
+                runCatching { MapKeyFile(file).write(key.orEmpty()) }
+                    .onSuccess { main.post { apply(key) } }
+                    .onFailure { main.post { keyError = true } }
+            }
+        }
+    }
+
+    /** Commit changes on the serial queue before switching the map, including a removal. */
+    fun updateMapTilerKey(key: String) = saveKey(keyFile, key) { value ->
         mapTilerKey = value
         // Tiles that failed or are loading with the old key are fetched again at once with the new one.
         keyGeneration++
         failedAt.clear()
         pending.clear()
-        val f = keyFile ?: return
-        io.execute {
-            try {
-                if (value == null) {
-                    f.delete()
-                } else {
-                    f.parentFile?.mkdirs()
-                    f.writeText(value)
-                }
-            } catch (_: IOException) {
-                // Kept for this run only; entered again after a restart.
-            }
-        }
     }
 
-    /** Keeps [key] for Google's satellite map; a blank key removes it. Main thread. */
-    fun updateGoogleKey(key: String) {
-        val value = key.trim().takeIf { it.isNotEmpty() }
+    fun updateGoogleKey(key: String) = saveKey(googleKeyFile, key) { value ->
         googleKey = value
         google = null
         session = null
@@ -190,14 +201,6 @@ class TileLoader(
         failedAt.clear()
         pending.clear()
         ensureGoogle()
-        val f = googleKeyFile ?: return
-        io.execute {
-            try {
-                if (value == null) f.delete() else f.apply { parentFile?.mkdirs() }.writeText(value)
-            } catch (_: IOException) {
-                // Kept for this run only; entered again after a restart.
-            }
-        }
     }
 
     /**
@@ -206,7 +209,7 @@ class TileLoader(
      * map comes back the next day. Called often (the maps call it every 30 s). Main thread.
      */
     fun ensureGoogle() {
-        val key = googleKey ?: return
+        val key = googleKey?.takeUnless { io.isShutdown } ?: return
         val spent = googleSpentToday()
         val now = SystemClock.elapsedRealtime()
         val s = session?.second
@@ -458,6 +461,7 @@ class TileLoader(
     }
 
     fun close() {
+        keyIo.shutdown()
         io.shutdownNow()
     }
 }
@@ -467,13 +471,6 @@ private const val MillisPerSecond = 1000L
 
 private fun readText(file: File?): String? = try {
     file?.takeIf { it.isFile }?.readText()
-} catch (_: IOException) {
-    null
-}
-
-/** The key kept in [file], or null when there is none. */
-private fun readKey(file: File?): String? = try {
-    file?.takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
 } catch (_: IOException) {
     null
 }

@@ -33,9 +33,8 @@ enum SatelliteSource: String, CaseIterable {
 }
 
 /// The keys, the Google session and the tiles of the satellite sources that come as Web Mercator tiles
-/// (Google, MapTiler), shared by the track editor and the perfect lap in 3D. The tiles are kept only as
-/// long as their own HTTP headers allow (URLCache), as Google's Map Tiles API policies ask; nothing of
-/// ours is written to disk but the keys.
+/// (Google, MapTiler), shared by the track editor and the perfect lap. Keep URL caches in memory
+/// because tile requests contain the user's key.
 final class SatelliteMaps: ObservableObject {
     static let shared = SatelliteMaps()
 
@@ -43,7 +42,8 @@ final class SatelliteMaps: ObservableObject {
     @Published private(set) var revision = 0
 
     private let lock = NSLock()
-    private var session: (token: String, expiry: Date)?
+    private var session: (key: String, token: String, expiry: Date)?
+    private var keyGeneration = 0
     private var copyrights: [String: String] = [:]
     /// Google tiles asked for today, against the shared daily cap (GoogleTileBudget, FBBD-412). Under [lock].
     private var tileDay: GoogleTileDay?
@@ -53,10 +53,10 @@ final class SatelliteMaps: ObservableObject {
 
     private init() {
         stub = ProcessInfo.processInfo.arguments.contains("-stubSatellite")
-        let config = URLSessionConfiguration.default
+        let config = URLSessionConfiguration.ephemeral
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
         config.httpAdditionalHeaders = [
-            "User-Agent": "BetterDriver/\(version) iOS (+https://github.com/FlappedEar/BetterDriver)",
+            "User-Agent": "BetterDriver/\(version) iOS (+https://github.com/FlappedEar/BetterDriver) BetterDriver-iOS",
             // A Google key limited to iOS apps checks this header.
             "X-Ios-Bundle-Identifier": Bundle.main.bundleIdentifier ?? "com.flappedear.betterdriver",
         ]
@@ -68,39 +68,38 @@ final class SatelliteMaps: ObservableObject {
 
     // MARK: Keys
 
-    func key(_ source: SatelliteSource) -> String? {
-        if stub, source == .google { return "stub" }
-        guard let file = Self.keyFile(source),
-              let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
-        let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return key.isEmpty ? nil : key
-    }
+    private let keys = SatelliteKeyStore(
+        directory: AppFolders.base,
+        service: (Bundle.main.bundleIdentifier ?? "com.flappedear.betterdriver") + ".satellite"
+    )
 
-    /// Keeps [key] for [source] on this device; a blank one removes it. Main queue.
-    func setKey(_ key: String, for source: SatelliteSource) {
-        guard let file = Self.keyFile(source) else { return }
-        let value = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        if value.isEmpty {
-            try? FileManager.default.removeItem(at: file)
-        } else {
-            try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? value.write(to: file, atomically: true, encoding: .utf8)
-        }
-        if source == .google {
-            lock.lock()
-            session = nil
-            lock.unlock()
-        }
-        revision += 1
-    }
-
-    private static func keyFile(_ source: SatelliteSource) -> URL? {
+    private func name(_ source: SatelliteSource) -> String? {
         switch source {
-        case .google: AppFolders.base.appendingPathComponent("google-maps.key")
-        // The Android app's file name (TileLoader).
-        case .mapTiler: AppFolders.base.appendingPathComponent("maptiler.key")
+        case .google: "google-maps.key"
+        case .mapTiler: "maptiler.key"
         case .apple: nil
         }
+    }
+
+    func key(_ source: SatelliteSource) -> String? {
+        if stub { return source == .google ? "stub" : nil }
+        guard let name = name(source) else { return nil }
+        return try? keys.read(name)
+    }
+
+    /// The editor reports a failed save or removal. Never include a key or a URL in the error.
+    func setKey(_ key: String, for source: SatelliteSource) throws {
+        guard !stub, let name = name(source) else { return }
+        defer {
+            if source == .google {
+                lock.lock()
+                keyGeneration += 1
+                session = nil
+                lock.unlock()
+            }
+            revision += 1
+        }
+        try keys.write(key, name: name)
     }
 
     /// The sources with what they need, best first; Apple's always. Google's not once today's tiles are used.
@@ -206,7 +205,8 @@ final class SatelliteMaps: ObservableObject {
     /// Google's session token, made once and used until it expires.
     private func googleSession(key: String) -> String? {
         lock.lock()
-        if let s = session, s.expiry > Date().addingTimeInterval(60) {
+        let generation = keyGeneration
+        if let s = session, s.key == key, s.expiry > Date().addingTimeInterval(60) {
             lock.unlock()
             return s.token
         }
@@ -228,8 +228,9 @@ final class SatelliteMaps: ObservableObject {
         let expiry = seconds.map { Date(timeIntervalSince1970: $0) } ?? Date().addingTimeInterval(86400)
         GoogleMapTiles.shared.logSessionMade(expirySeconds: Int64(expiry.timeIntervalSince1970))
         lock.lock()
-        session = (token, expiry)
-        lock.unlock()
+        defer { lock.unlock() }
+        guard keyGeneration == generation, self.key(.google) == key else { return nil }
+        session = (key, token, expiry)
         return token
     }
 

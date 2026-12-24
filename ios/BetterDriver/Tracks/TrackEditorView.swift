@@ -172,19 +172,32 @@ struct TrackEditorView: View {
         }
         .alert(keyFor.map { "\($0 == .google ? "Google" : "MapTiler") key" } ?? "",
                isPresented: Binding(get: { keyFor != nil }, set: { if !$0 { keyFor = nil } })) {
-            TextField("Key", text: $keyText)
+            SecureField("Key", text: $keyText)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             Button("Save") {
                 if let source = keyFor {
-                    satellite.setKey(keyText, for: source)
+                    do {
+                        try satellite.setKey(keyText, for: source)
+                    } catch {
+                        keyFor = nil
+                        keyText = ""
+                        DispatchQueue.main.async {
+                            failed = "Could not save or remove the map key. Unlock the device and try again."
+                        }
+                        return
+                    }
                     // The photo the key turns on, or the best left when it was removed.
                     background = keyText.trimmingCharacters(in: .whitespaces).isEmpty || satellite.key(source) == nil
                         ? .best : EditorBackground(source)
                 }
+                keyText = ""
                 keyFor = nil
             }
-            Button("Cancel", role: .cancel) { keyFor = nil }
+            Button("Cancel", role: .cancel) {
+                keyText = ""
+                keyFor = nil
+            }
         } message: {
             Text(keyFor == .google
                 ? "Turns on Google's satellite photo (Map Tiles API key). The key stays on this device."

@@ -109,6 +109,25 @@ class BackupTest {
     }
 
     @Test
+    fun backupsWithAndWithoutSessionsExcludeMapKeysAndMigrationFiles() {
+        val phone = device("phone")
+        session(phone)
+        val marker = "fake-map-key-567"
+        val files = listOf("google-maps.key", "maptiler.key").flatMap { listOf(it, "$it.gcm", "$it.gcm.tmp") }
+        files.forEach { File(phone, it).writeText(marker) }
+        for (sessions in listOf(false, true)) {
+            val bytes = backup(phone, sessions = sessions)
+            assertFalse(marker in bytes.decodeToString())
+            val tablet = File(tmp, "tablet-$sessions").apply { mkdirs() }
+            val r = restorer(tablet)
+            val unpacked = r.unpack(bytes.inputStream())
+            r.restore(unpacked, RestoreMode.MERGE, emptyMap()) {}
+            assertTrue(tablet.walk().none { it.name in files })
+            assertTrue(tablet.walk().filter { it.isFile }.none { marker in it.readBytes().decodeToString() })
+        }
+    }
+
+    @Test
     fun `a backup restored on an empty device brings everything back, without logs or video`() {
         val phone = device("phone")
         val id = session(phone)

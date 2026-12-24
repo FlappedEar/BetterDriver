@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.flappedear.betterdriver.timing.map.TileSource
@@ -107,6 +108,14 @@ internal fun MapPicker(
         }
     }
     editingKey?.let { kind -> KeyDialogFor(kind, tiles) { editingKey = null } }
+    if (tiles.keyError) {
+        AlertDialog(
+            onDismissRequest = tiles::dismissKeyError,
+            title = { Text("Map key unavailable") },
+            text = { Text("Could not read, save or remove the map key. Unlock the device and try again.") },
+            confirmButton = { TextButton(onClick = tiles::dismissKeyError) { Text("OK") } },
+        )
+    }
 }
 
 /** The dialog that enters, changes or removes the [kind] key; [onDone] closes it. */
@@ -174,6 +183,7 @@ private fun KeyDialog(
                     value = text,
                     onValueChange = { text = it },
                     singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.padding(top = 12.dp),
                 )
             }

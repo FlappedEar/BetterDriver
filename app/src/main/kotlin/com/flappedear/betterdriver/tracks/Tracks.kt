@@ -115,7 +115,8 @@ class Tracks private constructor(private val context: Context) {
     val tiles by lazy {
         TileLoader(
             File(context.filesDir, "tiles"),
-            "BetterDriver/${BuildConfig.VERSION_NAME} (+https://github.com/FlappedEar/BetterDriver)",
+            "BetterDriver/${BuildConfig.VERSION_NAME} (+https://github.com/FlappedEar/BetterDriver) " +
+                "BetterDriver-Android",
             File(context.filesDir, "maptiler.key"),
             // The Google Map Tiles API key (FBBD-412), as on iOS: google-maps.key.
             File(context.filesDir, "google-maps.key"),
