@@ -69,14 +69,14 @@ private fun inertialBinding(name: String, unit: String, measured: Boolean): Moti
         "m/s2", "m/s²" -> 1.0 / Gravity
         else -> null
     }
-    return when {
-        name == "yaw_rate_left" && unit == "deg/s" -> MotionBinding(MotionAxis.YawDps, source)
-        name == "gyro_z" && unit == "deg/s" -> MotionBinding(MotionAxis.DeviceZDps, source)
-        name == "body_heading_left" && unit == "deg" -> MotionBinding(MotionAxis.BodyDeg, source)
-        name == "course_left" && unit == "deg" && measured ->
-            MotionBinding(MotionAxis.CourseDeg, MotionSource.Navigation)
-        name == "accel_forward" && scale != null -> MotionBinding(MotionAxis.ForwardG, source, scale)
-        name == "accel_left" && scale != null -> MotionBinding(MotionAxis.LeftG, source, scale)
+    return when (name) {
+        "yaw_rate_left" -> MotionBinding(MotionAxis.YawDps, source).takeIf { unit == "deg/s" }
+        "gyro_z" -> MotionBinding(MotionAxis.DeviceZDps, source).takeIf { unit == "deg/s" }
+        "body_heading_left" -> MotionBinding(MotionAxis.BodyDeg, source).takeIf { unit == "deg" }
+        "course_left" ->
+            MotionBinding(MotionAxis.CourseDeg, MotionSource.Navigation).takeIf { unit == "deg" && measured }
+        "accel_forward" -> scale?.let { MotionBinding(MotionAxis.ForwardG, source, it) }
+        "accel_left" -> scale?.let { MotionBinding(MotionAxis.LeftG, source, it) }
         else -> null
     }
 }

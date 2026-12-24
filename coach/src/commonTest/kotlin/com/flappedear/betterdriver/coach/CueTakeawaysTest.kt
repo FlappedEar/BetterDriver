@@ -82,6 +82,9 @@ class CueTakeawaysTest {
         assertNull(five.cue.cue.before?.steering?.pushDeg)
         assertNull(five.cue.cue.target?.steering?.pushDeg)
         assertNull(timed.after.steering?.pushDeg)
+        // The VBD excerpt has no sample chronology, independent yaw or brake evidence.
+        assertTrue(assertNotNull(timed.after.steering).observations.isEmpty())
+        assertTrue(timed.after.dynamicsLog().isEmpty())
         assertEquals(81.4, timed.after.steering?.peakDeg)
         assertEquals(-0.98, timed.after.apexOffsetMeters)
         assertEquals(599_264L, timed.gainMicros)

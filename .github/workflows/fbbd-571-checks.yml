@@ -20,8 +20,35 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: true
-      - name: Core tests and Android compile
-        run: >-
-          ./gradlew :timing:jvmTest --tests '*Steering*' --tests '*OppositeLock*'
-          :coach:jvmTest --tests '*Steer*' --tests '*SpeedCause*' --tests '*RecentPasses*'
-          :analysis:jvmTest --tests '*Steering*' :app:compileDebugKotlin detekt --continue --console=plain
+      - name: Core JVM suites and static checks
+        run: ./gradlew :timing:jvmTest :coach:jvmTest :analysis:jvmTest detekt --continue --console=plain
+      - name: Report observations and require the affected suites
+        if: success() || failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          expected = set("SteeringTest SteerCuesTest PlanSteeringTest OppositeLockTest DynamicsDetectorTest DynamicsCoachTest CueTakeawaysTest DynamicsCorpusTest SteeringModelTest SteeringRealTest SteeringSessionTest".split())
+          found = set()
+          for module in ["timing", "coach", "analysis"]:
+              totals = [0, 0, 0, 0]
+              for report in Path(module, "build/test-results/jvmTest").glob("TEST-*.xml"):
+                  suite = ElementTree.parse(report).getroot()
+                  name = suite.get("name").split(".")[-1]
+                  counts = [int(suite.get(key, "0")) for key in ["tests", "failures", "errors", "skipped"]]
+                  totals = [a + b for a, b in zip(totals, counts)]
+                  if name in expected:
+                      print("Dynamics suite", name, counts)
+                      if counts[0] and not any(counts[1:]):
+                          found.add(name)
+                  for line in (suite.findtext("system-out") or "").splitlines():
+                      if line.startswith("DYNAMICS_CORPUS "):
+                          print(line)
+                  for failure in suite.iter("failure"):
+                      print("JVM failure", name, failure.get("message", "")[:400], (failure.text or "")[:700])
+              print("JVM totals", module, totals)
+          if expected - found:
+              raise SystemExit("Missing or incomplete suites: " + str(sorted(expected - found)))
+          PY
+      - name: Linux build with Android and detekt
+        run: ./gradlew build detekt --continue --console=plain
