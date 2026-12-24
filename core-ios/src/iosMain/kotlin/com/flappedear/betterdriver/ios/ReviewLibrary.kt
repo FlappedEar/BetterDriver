@@ -158,7 +158,7 @@ class ReviewLibrary(base: String) {
      */
     @Throws(Exception::class)
     fun share(id: String, outRoot: String, onProgress: (written: Long, total: Long) -> Unit): String =
-        SessionOutbox(sessionsRoot, outRoot).write(id, timedTrack(id), onProgress)
+        SessionOutbox(sessionsRoot, outRoot, Mp4Files::isComplete).write(id, timedTrack(id), onProgress)
 
     /**
      * The saved track session [id] is timed with, as its review finds it: the one it recorded at
@@ -368,7 +368,7 @@ class ReviewLibrary(base: String) {
      */
     fun videoReview(reviewed: ReviewedSession, id: String, otherIndex: Int): LapVideoReview? {
         val dir = videoDir(id)
-        return reviewed.videoReview(otherIndex, clipIndex(dir), dir, ::fileExists)
+        return reviewed.videoReview(otherIndex, clipIndex(dir), dir, Mp4Files::isComplete)
     }
 
     /**
@@ -407,7 +407,7 @@ class ReviewLibrary(base: String) {
      */
     fun everyPass(reviewed: ReviewedSession, id: String, cornerId: String): CornerLapsUi? {
         val dir = videoDir(id)
-        return reviewed.everyPass(cornerId, clipIndex(dir), dir, ::fileExists)
+        return reviewed.everyPass(cornerId, clipIndex(dir), dir, Mp4Files::isComplete)
     }
 
     /**
@@ -416,7 +416,7 @@ class ReviewLibrary(base: String) {
      */
     fun lapsOnVideo(reviewed: ReviewedSession, id: String, aIndex: Int, bIndex: Int): LapVideoReview? {
         val dir = videoDir(id)
-        return reviewed.lapsOnVideo(aIndex, bIndex, clipIndex(dir), dir, ::fileExists)
+        return reviewed.lapsOnVideo(aIndex, bIndex, clipIndex(dir), dir, Mp4Files::isComplete)
     }
 
     /**
@@ -440,7 +440,7 @@ class ReviewLibrary(base: String) {
                     val data = store.read(s.id)
                     trackFor(data, saved)?.let { track ->
                         val dir = videoDir(s.id)
-                        val video = sessionVideoSource(data, clipIndex(dir), dir, ::fileExists)
+                        val video = sessionVideoSource(data, clipIndex(dir), dir, Mp4Files::isComplete)
                         pickerSession(data, track, sessionLabel(s.info.startUtcMillis), video)?.let { track.id to it }
                     }
                 } catch (_: Exception) {
@@ -660,8 +660,6 @@ private const val ClipIndexFile = "clips.json"
 
 /** The log tag of the next-session focus, as Android's. */
 private const val FocusTag = "SessionFocus"
-
-private fun fileExists(path: String): Boolean = NSFileManager.defaultManager.fileExistsAtPath(path)
 
 private fun readSmall(path: String): String? = NSString.stringWithContentsOfFile(path, NSUTF8StringEncoding, null)
 

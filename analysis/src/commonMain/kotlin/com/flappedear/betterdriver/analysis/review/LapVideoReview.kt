@@ -48,12 +48,15 @@ class LapVideoSource(val camera: String, clips: List<VideoClip>, val dir: String
 
     companion object {
         /**
-         * The video of [timeline]'s clips whose files are [present] in [dir]: the phone camera when
-         * it is there, else the first camera; null without any (Android's sessionVideo).
+         * The video of [timeline]'s clips whose files are [present] in [dir]: prefer a camera with
+         * all clips intact, then the phone. Keep good fragments if no camera is whole (Android's sessionVideo).
          */
         fun of(timeline: VideoTimeline, dir: String, present: (String) -> Boolean): LapVideoSource? {
-            val here = timeline.clips.filter { present("$dir/${it.file}") }
-            val camera = here.firstOrNull { it.camera == CameraIds.PHONE }?.camera ?: here.firstOrNull()?.camera
+            val (here, missing) = timeline.clips.partition { present("$dir/${it.file}") }
+            val partial = missing.mapTo(mutableSetOf()) { it.camera }
+            val candidates = here.filter { it.camera !in partial }.ifEmpty { here }
+            val camera = candidates.firstOrNull { it.camera == CameraIds.PHONE }?.camera
+                ?: candidates.firstOrNull()?.camera
             return camera?.let { LapVideoSource(it, here, dir) }
         }
     }

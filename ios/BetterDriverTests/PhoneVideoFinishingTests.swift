@@ -112,7 +112,8 @@ final class PhoneVideoFinishingTests: XCTestCase {
                 current = nil
             }
             if current == nil {
-                current = try File(url: dir.appendingPathComponent(String(format: "phone_%04d.mp4", finished.count + 1)), at: pts)
+                let path = dir.appendingPathComponent(String(format: "phone_%04d.mp4", finished.count + 1))
+                current = try File(url: PhoneVideoFile(url: path).pending, at: pts)
                 startedAt = pts.seconds
             }
             try current?.append(frame: i)
@@ -125,7 +126,10 @@ final class PhoneVideoFinishingTests: XCTestCase {
         for (url, task) in finished {
             let status = await task.value
             XCTAssertEqual(status, .completed, url.lastPathComponent)
-            let seconds = await Self.videoSeconds(url)
+            let movie = PhoneVideoFile(url: url.deletingPathExtension())
+            XCTAssertTrue(movie.finish(completed: status == .completed, reason: "file_full", seconds: limit,
+                                       started: ProcessInfo.processInfo.systemUptime))
+            let seconds = await Self.videoSeconds(movie.url)
             XCTAssertEqual(seconds, limit, accuracy: 0.2, "\(url.lastPathComponent) plays whole")
             kept += seconds
         }
@@ -133,6 +137,19 @@ final class PhoneVideoFinishingTests: XCTestCase {
         XCTAssertEqual(kept + cutSeconds, 7, accuracy: limit + 0.3, "at most one file's length is lost")
         if !PhoneCamera.fragmented { XCTAssertEqual(cutSeconds, 0, "the file being written when killed does not play") }
         await killed.writer.finishWriting()
+    }
+
+    func testFailedRotationAndStopNeverPublishEvenIndexedFiles() throws {
+        let dir = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for (index, reason) in ["file_full", "user"].enumerated() {
+            let video = PhoneVideoFile(url: dir.appendingPathComponent("phone_000\(index + 1).mp4"))
+            try Data([0, 0, 0, 9, 109, 111, 111, 118, 0]).write(to: video.pending)
+            XCTAssertFalse(video.finish(completed: false, reason: reason, seconds: index == 0 ? 300 : 2,
+                                        started: ProcessInfo.processInfo.systemUptime))
+            XCTAssertTrue(video.taken)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: video.url.path))
+        }
     }
 
     static let fps: Int32 = 30

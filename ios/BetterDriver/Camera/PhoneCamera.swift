@@ -308,8 +308,8 @@ final class PhoneCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate,
         repeat {
             fileIndex += 1
             name = log.fileName(index: fileIndex)
-        } while FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path)
-        let url = dir.appendingPathComponent(name)
+        } while PhoneVideoFile(url: dir.appendingPathComponent(name)).taken
+        let url = PhoneVideoFile(url: dir.appendingPathComponent(name)).pending
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let w = try Self.makeWriter(url: url)
@@ -442,6 +442,14 @@ final class PhoneCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate,
         guard let writer, let file else { return }
         log.stopped(file: file, reason: reason)
         AppLog.i(Self.tag, "\(file) ended (\(reason)): \(counts.text)")
+        let target = PhoneVideoFile(url: URL(fileURLWithPath: log.videoDir).appendingPathComponent(file))
+        let seconds = lastVideoPts.isValid ? Self.seconds(lastVideoPts) - fileStartedAt : 0
+        let started = ProcessInfo.processInfo.systemUptime
+        let complete = {
+            let ok = writer.status == .completed
+            target.finish(completed: ok, reason: reason, seconds: seconds, started: started)
+            if !ok { AppLog.w(Self.tag, "\(file) not finished: \(Self.describe(writer))") }
+        }
         // A failed writer is left as it is: its inputs only take marks while it writes.
         if writer.status == .writing {
             videoIn?.markAsFinished()
@@ -454,16 +462,12 @@ final class PhoneCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate,
             // before the MP4 has its index (FBBD-468, audit 7 Nov BD-T08).
             let release = BackgroundTime.shared.hold("Finish \(file)")
             writer.finishWriting {
-                if writer.status == .completed {
-                    AppLog.i(Self.tag, "\(file) finished")
-                } else {
-                    AppLog.w(Self.tag, "\(file) not finished: \(Self.describe(writer))")
-                }
+                complete()
                 PhoneVideoFinishing.shared.end(sessionId: sessionId)
                 release()
             }
         } else {
-            AppLog.w(Self.tag, "\(file) not finished: \(Self.describe(writer))")
+            complete()
         }
         self.writer = nil
         self.videoIn = nil

@@ -13,13 +13,13 @@ import com.flappedear.betterdriver.analysis.optimal.optimalOptionText
 import com.flappedear.betterdriver.analysis.optimal.optimalVideo
 import com.flappedear.betterdriver.analysis.recorded.measuredG
 import com.flappedear.betterdriver.analysis.recorded.telemetrySessionOf
+import com.flappedear.betterdriver.analysis.review.LapVideoSource
 import com.flappedear.betterdriver.analysis.review.indexedClips
 import com.flappedear.betterdriver.analysis.review.trackFor
 import com.flappedear.betterdriver.analysis.weather.overlayWeather
 import com.flappedear.betterdriver.format.formatLapTime
 import com.flappedear.betterdriver.recorder.store.SessionData
 import com.flappedear.betterdriver.recorder.store.SessionStore
-import com.flappedear.betterdriver.recorder.video.CameraIds
 import com.flappedear.betterdriver.recorder.video.VideoClip
 import com.flappedear.betterdriver.recorder.video.VideoFiles
 import com.flappedear.betterdriver.recorder.video.VideoTimeline
@@ -62,11 +62,8 @@ class DataVideo(private val sessionsRoot: String, private val tracksRoot: String
         val data = store.read(id)
         val index = NSString.stringWithContentsOfFile("$dir/$ClipIndexFile", NSUTF8StringEncoding, null)
             ?.let(::indexedClips).orEmpty()
-        val present = VideoTimeline.from(data.events, index).clips.filter { Mp4Files.isComplete("$dir/${it.file}") }
-        // The phone's video when there is any, else the first camera with files, as the VBO export picks.
-        val camera = present.firstOrNull { it.camera == CameraIds.PHONE }?.camera ?: present.firstOrNull()?.camera
-        val clips = present.filter { it.camera == camera }
-        if (clips.isEmpty()) return null
+        val timeline = VideoTimeline.from(data.events, index)
+        val clips = LapVideoSource.of(timeline, dir, Mp4Files::isComplete)?.clips ?: return null
         val sets = data.sampleSets.sortedBy { it.tMicros }
         // A damaged track only leaves the laps out, as on Android.
         val laps = runCatching {
