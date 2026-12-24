@@ -113,6 +113,22 @@ class LiveCoachTest {
     }
 
     @Test
+    fun aSharedStartConfirmedAtTheFirstSectorStillTimesTheWholeFirstLap() {
+        // Only the second layout has a line across the north side, 10 seconds after the start.
+        val north = GeoPoint(gnss.centerLat + gnss.radiusM / 111_320.0, gnss.centerLon)
+        val alternate = ring.copy(id = "alternate", sectorLines = listOf(TrackLine.across(north, 270.0)))
+        NSString.create(string = TrackJson.encode(alternate))
+            .writeToFile("$tracks/alternate.json", true, NSUTF8StringEncoding, null)
+        val speaker = Speaker()
+        val session = coachedSession(coachSettings(polish = false, audioDelayMillis = 0), speaker)
+        session.stop()
+        val events = SessionStore(sessions).read(session.id).events
+        assertTrue(events.any { it.kind == "track" && it.text.startsWith("saved alternate ") })
+        assertEquals(3, events.count { it.kind == CoachEvents.CUE && "kind=LapTime" in it.text })
+        assertEquals(3, speaker.said.size)
+    }
+
+    @Test
     fun aNewOutputMidSessionRetimesTheCuesAndEachCueIsInTheDebugLog() {
         val log = LogLines().capture()
         try {

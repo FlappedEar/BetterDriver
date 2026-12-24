@@ -21,6 +21,7 @@ import com.flappedear.betterdriver.coach.model.mapVenue
 import com.flappedear.betterdriver.coach.model.SessionCar
 import com.flappedear.betterdriver.coach.model.runModelJob
 import com.flappedear.betterdriver.timing.geo.LocalFrame
+import com.flappedear.betterdriver.timing.live.Fix
 import com.flappedear.betterdriver.timing.track.Track
 import com.flappedear.betterdriver.timing.venue.VenuePackage
 import com.flappedear.betterdriver.timing.venue.VenueStore
@@ -197,7 +198,7 @@ class CoachRun(
      * The recording is at [track], a saved one, or at none: the coach starts there with its reference
      * and the corners to work on. Fixes before it are not coached.
      */
-    fun start(track: Track?) {
+    fun start(track: Track?, approach: List<Fix> = emptyList()) {
         val coached = track?.takeIf { coaches(it) && settings.verbosity >= Verbosity.Focus }
         val line = coached?.let(stores::linePlan)
         val planned = line?.let(::plannedTargets)
@@ -218,6 +219,11 @@ class CoachRun(
             settings.copy(audioDelayMillis = timing.millis), track, reference, picks, sameDay, focusPicks,
             plan?.seconds.orEmpty(), exercise?.proposal, rival,
         )
+        // The layout can be identified a sector after the start. Prime the lap timer silently:
+        // these positions have already passed and no old cue may be spoken now.
+        for (f in approach) {
+            c.onFix(CoachFix(f.tMicros, f.lat, f.lon), now(), voiceFree = false) { false }
+        }
         coach = c
         model = coached?.let(::modelAt)
         if (model == null && coached != null && reference != null) mapVenue(coached, reference)

@@ -152,7 +152,8 @@ class CoachService : Service() {
     /** Loads the saved track and its reference; fixes that arrive meanwhile wait, and their late cues are dropped. */
     private fun track(data: Bundle) {
         val a = active ?: return
-        a.run.start(data.getString(CoachProtocol.TRACK_ID)?.let { TrackStore(tracksDir(this)).get(it) })
+        val track = data.getString(CoachProtocol.TRACK_ID)?.let { TrackStore(tracksDir(this)).get(it) }
+        a.run.start(track, CoachProtocol.unpack(data.getDoubleArray(CoachProtocol.APPROACH)))
     }
 
     private fun fix(data: Bundle) {

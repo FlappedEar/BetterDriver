@@ -144,6 +144,8 @@ class SessionTimingTest {
             timing.onSamples(position(1_000_000, 52.40016))
             timing.onSamples(position(1_200_000, 52.40021))
             assertEquals("b", assertIs<TrackDetection.Saved>(timing.detection).track.id)
+            assertEquals((0..5).map { it * 200_000L }, timing.takeApproach().map { it.tMicros })
+            assertTrue(timing.takeApproach().isEmpty())
         }
     }
 

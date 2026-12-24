@@ -4,6 +4,7 @@ import android.content.Context
 import com.flappedear.betterdriver.analysis.coaching.CoachingHistoryStore
 import com.flappedear.betterdriver.analysis.line.DayPlanStore
 import com.flappedear.betterdriver.analysis.line.LinePlanStore
+import com.flappedear.betterdriver.timing.live.Fix
 import java.io.File
 
 /**
@@ -26,6 +27,27 @@ internal object CoachProtocol {
     const val SESSION = "session"
     const val START_NANOS = "startNanos"
     const val TRACK_ID = "trackId"
+
+    /** One bounded message (at most 192 KiB) instead of up to 8192 separate binder calls. */
+    const val APPROACH = "approach"
+    private const val Fields = 3
+
+    fun pack(fixes: List<Fix>): DoubleArray = DoubleArray(fixes.size * Fields).also { values ->
+        fixes.forEachIndexed { index, fix ->
+            val start = index * Fields
+            values[start] = fix.tMicros.toDouble()
+            values[start + 1] = fix.lat
+            values[start + 2] = fix.lon
+        }
+    }
+
+    fun unpack(values: DoubleArray?): List<Fix> = if (values == null) emptyList() else {
+        List(values.size / Fields) { index ->
+            val start = index * Fields
+            Fix(values[start].toLong(), values[start + 1], values[start + 2])
+        }
+    }
+
     const val T_US = "t"
     const val LAT = "lat"
     const val LON = "lon"

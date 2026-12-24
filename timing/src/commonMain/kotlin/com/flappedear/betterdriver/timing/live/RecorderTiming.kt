@@ -64,6 +64,10 @@ class SessionTiming(
 
     private var timing: LiveTiming? = null
     private var confirming: TrackConfirmation? = null
+    private var approach = emptyList<Fix>()
+
+    /** Initialises the coach's timer with exactly the same positions, excluding the current live fix. */
+    fun takeApproach(): List<Fix> = approach.also { approach = emptyList() }
 
     // Fixes kept while looking for a loop: one per KeepEveryMicros, at most MaxKeptFixes.
     private var looking: LoopSearch? = null
@@ -83,6 +87,7 @@ class SessionTiming(
         // A point-to-point track without its finish is left alone, as proposeTrack does.
         if (timing == null && track?.pointToPoint != true) looking = LoopSearch(choice.saved, directory)
         confirming = null
+        if (timing != null) approach = choice.fixes.dropLast(1)
         detection = found
         onDetected(found)
         // Retain the crossing that identified the track, including a start on the very first fix.
