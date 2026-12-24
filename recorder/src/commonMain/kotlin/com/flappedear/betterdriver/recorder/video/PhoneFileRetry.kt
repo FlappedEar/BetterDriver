@@ -58,11 +58,13 @@ object PhoneVideoAlert {
     /** Android's camera status texts (status strip) that mean a fault. */
     const val STATUS_RESTARTING = "Restarting"
     const val STATUS_ERROR = "Camera error"
+    const val STATUS_NO_FRAMES = "No phone video"
     const val STATUS_NOT_SUPPORTED = "Not supported"
 
     /** The alert's detail for an Android camera status text, or null when it is no fault. */
     fun detail(status: String?): String? = when (status) {
         STATUS_RESTARTING -> RETRYING
+        STATUS_NO_FRAMES -> "No frames received, data still recording"
         STATUS_ERROR, STATUS_NOT_SUPPORTED -> OFF
         else -> null
     }

@@ -287,6 +287,9 @@ class LiveUiTest {
         assertEquals(AlertLevel.Warning, retrying?.level)
         assertEquals("Off this session, data still recording", alert(StatusText("Camera error", ok = false))?.detail)
         assertEquals("Off this session, data still recording", alert(StatusText("Not supported", ok = false))?.detail)
+        val missing = alert(StatusText("No phone video", ok = false))
+        assertEquals("Phone video stopped", missing?.title)
+        assertEquals("No frames received, data still recording", missing?.detail)
         // Recording, stepped down, or stopped on purpose: no fault alert.
         assertNull(alert(StatusText("1080p · 60", ok = true)))
         assertNull(alert(StatusText("720p · 30", ok = false)))

@@ -1,7 +1,9 @@
 package com.flappedear.betterdriver.recording
 
+import android.os.Bundle
 import android.os.IBinder
 import android.os.RemoteException
+import com.flappedear.betterdriver.recorder.video.PhoneVideoStart
 
 /**
  * Notices when the camera process dies during a recording (FBBD-470, review F7). The camera service
@@ -60,4 +62,14 @@ internal fun linkDeath(binder: IBinder, died: () -> Unit): () -> Unit {
         return {}
     }
     return { runCatching { binder.unlinkToDeath(recipient, 0) } }
+}
+
+internal fun PhoneVideoStart.reportFrame(data: Bundle, nowMicros: Long) {
+    val file = data.getString(RecorderProtocol.VIDEO_FILE)?.takeIf { it.isNotBlank() } ?: return
+    when (data.getInt(RecorderProtocol.VIDEO_KIND)) {
+        RecorderProtocol.VIDEO_STARTED -> started(file, nowMicros)
+        RecorderProtocol.VIDEO_SYNCED -> synced(file, data.getLong(RecorderProtocol.VIDEO_MEDIA_US))
+        RecorderProtocol.VIDEO_STOPPED ->
+            stopped(file, data.getString(RecorderProtocol.VIDEO_TEXT).orEmpty(), nowMicros)
+    }
 }

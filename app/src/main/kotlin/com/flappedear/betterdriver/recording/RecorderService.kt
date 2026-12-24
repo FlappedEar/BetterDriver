@@ -37,7 +37,9 @@ import com.flappedear.betterdriver.recorder.log.GnssSecondLog
 import com.flappedear.betterdriver.recorder.log.HeartRateLog
 import com.flappedear.betterdriver.recorder.log.LoggingListener
 import com.flappedear.betterdriver.recorder.store.SessionStore
+import com.flappedear.betterdriver.recorder.video.CameraIds
 import com.flappedear.betterdriver.recorder.video.PhoneVideoAlert
+import com.flappedear.betterdriver.recorder.video.PhoneVideoStart
 import com.flappedear.betterdriver.timing.circuits.CircuitDirectory
 import com.flappedear.betterdriver.timing.gear.LiveGear
 import com.flappedear.betterdriver.timing.live.SessionTiming
@@ -55,6 +57,7 @@ private const val KeyGnssDemo = "gnss_demo"
 private const val KeyGnssNmea = "gnss_nmea"
 private const val KeyGnssType = "gnss_type"
 private const val KeySensors = "sensors"
+private const val KeyPhoneVideo = "phoneVideo"
 
 /** The receiver type by name, else from the flags older builds wrote. */
 private fun gnssType(name: String?, nmea: Boolean): GnssType =
@@ -149,6 +152,10 @@ class RecorderService : Service() {
         val coach: CoachLink?,
         val device: DeviceChecks,
     ) {
+        val video = PhoneVideoStart()
+
+        fun withVideo(expected: Boolean) = apply { if (expected) video.expect() }
+
         /** The gear for the Gear tile (FBBD-397), fitted from this session's engine and road speed. */
         val gear = LiveGear(recording::nowMicros).also(recording.listeners::add)
     }
@@ -167,7 +174,6 @@ class RecorderService : Service() {
     private val clients: LiveClients = LiveClients(
         state = ::state,
         onVideo = { data, sender ->
-            if (active != null) cameraWatch.reported(sender?.binder)
             data.getString(RecorderProtocol.VIDEO_SESSION)?.let { session ->
                 afterVideo.report(
                     session,
@@ -176,7 +182,15 @@ class RecorderService : Service() {
                     data.getString(RecorderProtocol.VIDEO_TEXT).orEmpty(),
                 )
             }
-            active?.recording?.let { logVideoReport(it, data) { text, ok -> cameraStatus = text to ok } }
+            active?.let { a ->
+                if (data.getString(RecorderProtocol.VIDEO_SESSION) == a.recording.id &&
+                    data.getString(RecorderProtocol.VIDEO_CAMERA) == CameraIds.PHONE
+                ) {
+                    cameraWatch.reported(sender?.binder)
+                    a.video.reportFrame(data, a.recording.nowMicros())
+                }
+                logVideoReport(a.recording, data) { text, ok -> a.video.reported = text to ok }
+            }
         },
         onCoach = { what, data ->
             active?.recording?.let { logCoachReport(it, what, data) { status -> coachStatus = status } }
@@ -191,7 +205,7 @@ class RecorderService : Service() {
     private val cameraWatch: CameraProcessWatch<IBinder> = CameraProcessWatch(::linkDeath, { f -> main.post { f() } }) {
         if (active != null) {
             DebugLog.w(Tag, "camera process died: no more video this session")
-            cameraStatus = PhoneVideoAlert.STATUS_ERROR to false
+            active?.video?.reported = PhoneVideoAlert.STATUS_ERROR to false
             clients.broadcast()
         }
     }
@@ -206,9 +220,6 @@ class RecorderService : Service() {
 
     @Volatile
     private var lastError: String? = null
-
-    /** The camera's last status for the status strip, for the running recording. Main thread. */
-    private var cameraStatus: Pair<String, Boolean>? = null
 
     /** The coach line, for the running recording (FBBD-98). Main thread. */
     private var coachStatus: CoachStatus = CoachStatus.None
@@ -233,7 +244,8 @@ class RecorderService : Service() {
                 lastError = null
                 val car = intent.getStringExtra(RecorderProtocol.EXTRA_CAR).orEmpty()
                 val track = intent.getStringExtra(RecorderProtocol.EXTRA_TRACK).orEmpty()
-                if (goForeground()) startRecording(car, track, gnssFrom(intent), sensorsFrom(intent))
+                val video = intent.getBooleanExtra(RecorderProtocol.EXTRA_PHONE_VIDEO, false)
+                if (goForeground()) startRecording(car, track, gnssFrom(intent), sensorsFrom(intent), video)
             }
             RecorderProtocol.ACTION_STOP -> stopRecording()
             // Restarted by the system after this process was killed (START_STICKY). If a recording was
@@ -241,7 +253,9 @@ class RecorderService : Service() {
             null -> if (wanted.getBoolean(KeyWanted, false) && goForeground()) {
                 val car = wanted.getString(KeyCar, "").orEmpty()
                 restartOf = wanted.getString(KeySession, null)
-                startRecording(car, wanted.getString(KeyTrack, "").orEmpty(), wantedGnss(wanted), wantedSensors(wanted))
+                val video = wanted.getBoolean(KeyPhoneVideo, false)
+                val track = wanted.getString(KeyTrack, "").orEmpty()
+                startRecording(car, track, wantedGnss(wanted), wantedSensors(wanted), video)
             } else {
                 stopSelf(startId)
             }
@@ -268,7 +282,13 @@ class RecorderService : Service() {
     }
 
     @Suppress("TooGenericExceptionCaught") // Any startup failure is reported to the UI, never a crash.
-    private fun startRecording(car: String, track: String, gnss: GnssRef?, sensors: List<SensorRef>) = control.execute {
+    private fun startRecording(
+        car: String,
+        track: String,
+        gnss: GnssRef?,
+        sensors: List<SensorRef>,
+        video: Boolean,
+    ) = control.execute {
         // Running, or still finishing after a stop (Audit A03): one writer at a time.
         active?.let { return@execute DebugLog.i(Tag, "start ignored: recording ${it.recording.id} has not ended") }
         if (gnss == null) {
@@ -315,13 +335,12 @@ class RecorderService : Service() {
                 // itself (storage full, write error), with the writer's reason (Audit A03).
                 val end = RecordingEnd(recording) { reason -> main.post { onEnded(recording, reason) } }
                 val device = DeviceChecks(this, recording).also { it.start() }
-                active = Active(recording, end, tracker, timing, coach, device)
-                carryOn(wanted, recording, restartOf.also { restartOf = null })
+                active = Active(recording, end, tracker, timing, coach, device).withVideo(video)
+                carryOn(wanted, recording, restartOf.also { restartOf = null }, video)
                 sources.forEach(recording::attach)
                 main.post {
                     // Already ended on its own (storage full): no wake lock or coach binding may outlive it.
                     if (active?.recording !== recording) return@post
-                    cameraStatus = null
                     coachStatus = CoachStatus.None
                     coach?.bind()
                     cpu.acquire()
@@ -395,7 +414,7 @@ class RecorderService : Service() {
         val state = a?.let { it.gear.withGear(it.tracker.snapshot()) }?.let(RecorderProtocol::toBundle) ?: Bundle()
         if (a != null) {
             state.putLong(RecorderProtocol.KEY_START_NANOS, a.recording.startNanos)
-            cameraStatus?.let { (text, ok) ->
+            a.video.status(a.recording.nowMicros())?.let { (text, ok) ->
                 state.putString(RecorderProtocol.KEY_CAMERA_STATUS, text)
                 state.putBoolean(RecorderProtocol.KEY_CAMERA_OK, ok)
             }
@@ -448,9 +467,9 @@ class RecorderService : Service() {
          * on, so the validation report can measure the data lost (FBBD-183); remembers [recording] for
          * the next restart. Control thread.
          */
-        private fun carryOn(wanted: SharedPreferences, recording: Recording, previous: String?) {
+        private fun carryOn(wanted: SharedPreferences, recording: Recording, previous: String?, video: Boolean) {
             previous?.let { recording.event(EventKinds.RECORDER_RESTART, "previous=$it") }
-            wanted.edit().putString(KeySession, recording.id).commit()
+            wanted.edit().putString(KeySession, recording.id).putBoolean(KeyPhoneVideo, video).commit()
         }
 
         /**
