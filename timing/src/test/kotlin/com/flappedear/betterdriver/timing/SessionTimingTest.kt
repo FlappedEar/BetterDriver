@@ -150,6 +150,20 @@ class SessionTimingTest {
     }
 
     @Test
+    fun aSectorInTheFirstThreePositionsCountsOnlyAfterTheSharedStart() {
+        val a = north("a", 52.4).copy(sectorLines = listOf(north("before", 52.39996).startFinish!!))
+        val b = a.copy(id = "b", sectorLines = listOf(north("after", 52.40005).startFinish!!))
+        for (middle in listOf(52.40002, 52.40007)) {
+            val timing = SessionTiming({ listOf(a, b) }, CircuitList.Empty)
+            timing.onSamples(position(0, 52.3999))
+            timing.onSamples(position(500_000, middle))
+            assertNull(timing.detection)
+            timing.onSamples(position(1_000_000, 52.4001))
+            assertEquals("b", assertIs<TrackDetection.Saved>(timing.detection).track.id)
+        }
+    }
+
+    @Test
     fun reversedOldOrDiscontinuousPositionsCannotConfirmACrossing() {
         val timing = SessionTiming({ listOf(north("a", 52.4)) }, CircuitList.Empty)
         timing.onSamples(position(0, 52.4001))

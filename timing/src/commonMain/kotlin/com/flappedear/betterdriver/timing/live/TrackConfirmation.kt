@@ -13,14 +13,14 @@ internal class TrackConfirmation(val saved: List<Track>, private val directory: 
     val fixes = ArrayDeque<Fix>()
     private val continuity = GnssContinuity()
     private val candidates = saved.filter { it.timeable }.map(::Candidate)
-    private var shared = emptyList<Candidate>()
+    private var shared = emptyMap<Candidate, Double>()
 
     fun offer(fix: Fix): TrackDetection? {
         val last = fixes.lastOrNull()
         if (last != null && fix.tMicros <= last.tMicros) return null
         if (last != null && interrupted(last, fix)) {
             fixes.clear()
-            shared = emptyList()
+            shared = emptyMap()
         }
         fixes.addLast(fix)
         // At a shared start keep enough history to time from the actual crossing, with a hard bound.
@@ -29,7 +29,7 @@ internal class TrackConfirmation(val saved: List<Track>, private val directory: 
         return when {
             fixes.size < RequiredFixes -> null
             shared.isEmpty() -> start()
-            else -> distinguish()
+            else -> distinguish(fixes[fixes.lastIndex - 1], fixes.last())
         }
     }
 
@@ -47,20 +47,20 @@ internal class TrackConfirmation(val saved: List<Track>, private val directory: 
                 fixes.dropLast(1).all { f -> detectTrack(f.point(), saved, directory).samePlace(found) }
             }
         }
-        val crossed = near.filter { c ->
-            fixes.all(c::near) && fixes.zipWithNext().any { (a, b) -> c.crossesStart(a, b) }
-        }
+        val segments = fixes.zipWithNext()
+        val crossed = near.filter { fixes.all(it::near) }.mapNotNull { c ->
+            segments.firstNotNullOfOrNull { (a, b) -> c.startTime(a, b) }?.let { c to it }
+        }.toMap()
         if (crossed.size > 1) shared = crossed
-        return crossed.singleOrNull()?.at(fixes.last())
+        return crossed.keys.singleOrNull()?.at(fixes.last())
+            ?: segments.firstNotNullOfOrNull { (a, b) -> distinguish(a, b) }
     }
 
     /** Layouts sharing their start need a separate sector or finish. Never break ties by list order. */
-    private fun distinguish(): TrackDetection? {
-        val a = fixes[fixes.lastIndex - 1]
-        val b = fixes.last()
-        val matches = shared.filter { it.crossesOtherLine(a, b) }
+    private fun distinguish(a: Fix, b: Fix): TrackDetection? {
+        val matches = shared.filter { (c, start) -> c.crossesOtherLine(a, b, start) }
         if (matches.isNotEmpty()) shared = matches
-        return matches.singleOrNull()?.at(b)
+        return matches.keys.singleOrNull()?.at(b)
     }
 
     private class Candidate(private val track: Track) {
@@ -70,11 +70,12 @@ internal class TrackConfirmation(val saved: List<Track>, private val directory: 
 
         fun near(fix: Fix) = distanceMeters(track.center, fix.point()) <= track.radiusMeters
         fun at(fix: Fix) = TrackDetection.Saved(track, distanceMeters(track.center, fix.point()))
-        fun crossesStart(a: Fix, b: Fix) = start.crossed(a, b)
-        fun crossesOtherLine(a: Fix, b: Fix) = others.any { it.crossed(a, b) }
+        fun startTime(a: Fix, b: Fix) = start.time(a, b)
+        fun crossesOtherLine(a: Fix, b: Fix, after: Double) =
+            others.any { gate -> gate.time(a, b)?.let { it > after } == true }
 
-        private fun Gate.crossed(a: Fix, b: Fix) =
-            crossing(frame.toXy(a.lat, a.lon), a.tMicros, frame.toXy(b.lat, b.lon), b.tMicros) != null
+        private fun Gate.time(a: Fix, b: Fix) =
+            crossing(frame.toXy(a.lat, a.lon), a.tMicros, frame.toXy(b.lat, b.lon), b.tMicros)?.tMicros
     }
 
     private companion object {
