@@ -39,10 +39,12 @@ data class SteeringModel(
         /** Missing, malformed and future tokens leave the other measurements readable. */
         fun fromToken(token: String?): SteeringModel? {
             val parts = token?.split(':')?.takeIf { it.size == Fields } ?: return null
-            val (source, id, ratio, base) = parts
+            val fields = parts.iterator()
+            val source = fields.next()
+            val id = fields.next()
             val origin = SteeringSource.entries.firstOrNull { it.name == source }
-            val r = ratio.toDoubleOrNull()
-            val b = base.toDoubleOrNull()
+            val r = fields.next().toDoubleOrNull()
+            val b = fields.next().toDoubleOrNull()
             return if (origin != null && r != null && b != null) {
                 SteeringModel(id, r, b, origin).takeIf { it.reliable }
             } else {
@@ -54,6 +56,8 @@ data class SteeringModel(
 
 private fun Double.positiveFinite() = isFinite() && this > 0.0
 
+private val SimulatedReceivers = setOf(Provenance.DemoDevice, "Demo track", "Simulated GPS")
+
 private val FrsName = Regex(
     """(?:201[3-6] (?:Scion )?FR-?S|(?:Scion )?FR-?S(?: 201[3-6])?)""",
     RegexOption.IGNORE_CASE,
@@ -64,7 +68,7 @@ private val FrsName = Regex(
  * Never infer geometry from a channel name, an imported title, or another session's reference.
  */
 fun steeringModelFor(info: SessionInfo): SteeringModel? {
-    val recorded = info.imported == null && Provenance.DemoDevice !in info.devices &&
+    val recorded = info.imported == null && info.devices.none { it in SimulatedReceivers } &&
         info.channels.none { it.provenance == Provenance.SIMULATED }
     return SteeringModel.Frs.takeIf { recorded && FrsName.matches(info.car.trim()) }
 }

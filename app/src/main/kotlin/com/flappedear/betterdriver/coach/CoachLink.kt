@@ -11,11 +11,12 @@ import android.os.Messenger
 import android.os.RemoteException
 import com.flappedear.betterdriver.recorder.ChannelDef
 import com.flappedear.betterdriver.recorder.RecorderListener
+import com.flappedear.betterdriver.recorder.Recording
 import com.flappedear.betterdriver.recorder.SampleSet
 import com.flappedear.betterdriver.recorder.live.LiveFixAge
 import com.flappedear.betterdriver.recorder.log.DebugLog
 import com.flappedear.betterdriver.timing.live.SessionTiming
-import com.flappedear.betterdriver.timing.steering.SteeringModel
+import com.flappedear.betterdriver.timing.steering.steeringModelFor
 import com.flappedear.betterdriver.timing.track.TrackDetection
 
 /**
@@ -27,16 +28,16 @@ import com.flappedear.betterdriver.timing.track.TrackDetection
  * [reportTo] is the recorder's messenger, where the coach sends events and its line. [fixAge] measures
  * how old the receiver's fixes are when they arrive (FBBD-229); each fix is sent with it.
  */
-@Suppress("LongParameterList")
 internal class CoachLink(
     private val context: Context,
-    private val sessionId: String,
-    private val startNanos: Long,
+    recording: Recording,
     private val timing: SessionTiming,
     private val reportTo: Messenger,
     private val fixAge: LiveFixAge? = null,
-    private val steeringModel: SteeringModel? = null,
 ) : RecorderListener {
+    private val sessionId = recording.id
+    private val startNanos = recording.startNanos
+    private val steeringModel = steeringModelFor(recording.info)
 
     @Volatile
     private var coach: Messenger? = null

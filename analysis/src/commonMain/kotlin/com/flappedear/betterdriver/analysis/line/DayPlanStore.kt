@@ -51,6 +51,7 @@ class DayPlanStore(private val dir: String) {
         return try {
             json.decodeFromString(DayPlan.serializer(), CoreFiles.readText(f))
                 .takeIf { it.format == DayPlan.Format && it.version == DayPlan.Version }
+                ?.let { it.copy(plan = it.plan.withVerifiedSteering()) }
         } catch (_: SerializationException) {
             null
         } catch (_: IllegalArgumentException) {

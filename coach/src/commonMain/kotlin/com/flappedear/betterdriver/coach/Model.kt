@@ -388,11 +388,9 @@ data class Cue(
 }
 
 /**
- * The pass right after a corner cue (FBBD-28). Use [execution] for a verdict. [improved] is the legacy bit
- * recording whether the driver moved the way the
- * cue asked; [gainMicros] is the time gained across the corner window against [Cue.before]
- * (positive is faster). [confidence] is how far [after] itself can be trusted (FBBD-177): the
- * review gives the change in numbers only when it and the cue are both High.
+ * The pass right after a corner cue (FBBD-28). Use [execution] for a verdict. [improved] is
+ * the legacy movement flag. [gainMicros] measures time gained against [Cue.before] (positive
+ * is faster). The review shows numbers only when [confidence] and the cue's grade are both High.
  */
 data class CueResult(
     val tMicros: Long,

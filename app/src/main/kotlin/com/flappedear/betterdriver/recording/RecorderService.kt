@@ -30,8 +30,8 @@ import com.flappedear.betterdriver.recorder.RecordingStopText
 import com.flappedear.betterdriver.recorder.SessionInfo
 import com.flappedear.betterdriver.recorder.fake.FakeGnssSource
 import com.flappedear.betterdriver.recorder.live.LiveFixAge
-import com.flappedear.betterdriver.recorder.live.LiveTracker
 import com.flappedear.betterdriver.recorder.live.receiverFixAge
+import com.flappedear.betterdriver.recorder.live.LiveTracker
 import com.flappedear.betterdriver.recorder.log.DebugLog
 import com.flappedear.betterdriver.recorder.log.GnssSecondLog
 import com.flappedear.betterdriver.recorder.log.HeartRateLog
@@ -41,7 +41,6 @@ import com.flappedear.betterdriver.recorder.video.PhoneVideoAlert
 import com.flappedear.betterdriver.timing.circuits.CircuitDirectory
 import com.flappedear.betterdriver.timing.gear.LiveGear
 import com.flappedear.betterdriver.timing.live.SessionTiming
-import com.flappedear.betterdriver.timing.steering.steeringModelFor
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
@@ -309,10 +308,7 @@ class RecorderService : Service() {
                 val coach = if (coachSettings(this).read().verbosity == Verbosity.Off) {
                     null
                 } else {
-                    CoachLink(
-                        this, recording.id, recording.startNanos, timing, clients.messenger, fixAgeFor(gnss),
-                        steeringModelFor(info),
-                    )
+                    CoachLink(this, recording, timing, clients.messenger, fixAgeFor(gnss))
                 }
                 listOfNotNull(coach, recordingWeather(recording, weatherFetch, gnss)).forEach(recording.listeners::add)
                 // Ends the recording here only when its writer has stopped, also for stops the recorder makes

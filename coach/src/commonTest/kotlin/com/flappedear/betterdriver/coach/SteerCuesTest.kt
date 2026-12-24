@@ -166,6 +166,20 @@ class SteerCuesTest {
     }
 
     @Test
+    fun `a cached target or plan aim with legacy push is rebuilt from the recordings`() {
+        val known = CoachReference(
+            trackId = "one", trackRevision = 1, lapSession = "s", lapNumber = 4, lapMicros = 90_000_000,
+            xs = emptyList(), ys = emptyList(), timesMicros = emptyList(), speedsKmh = emptyList(),
+            corners = listOf(left), targets = listOf(target), sessions = listOf("s"),
+        )
+        fun read(ref: CoachReference) = CoachReferenceJson.decode(CoachReferenceJson.encode(ref), "one")
+        val legacy = target.copy(steering = wheel().copy(model = null))
+        assertEquals(known, read(known))
+        assertNull(read(known.copy(targets = listOf(legacy))))
+        assertNull(read(known.copy(aims = listOf(legacy))))
+    }
+
+    @Test
     fun `a model survives logging and only comparable push measurements can judge Less`() {
         val advice = Advice.Steer(SteerAdvice.Less)
         val before = pass(steering = wheel(push = 60.0))

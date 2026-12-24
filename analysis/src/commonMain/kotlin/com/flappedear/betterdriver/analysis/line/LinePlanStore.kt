@@ -5,8 +5,6 @@ import com.flappedear.betterdriver.analysis.coaching.writeAtomically
 import com.flappedear.betterdriver.io.CoreFiles
 import com.flappedear.betterdriver.io.IOException
 import com.flappedear.betterdriver.io.filesEndingWith
-import com.flappedear.betterdriver.timing.steering.SteerAdvice
-import com.flappedear.betterdriver.timing.steering.pushDifference
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
@@ -54,7 +52,7 @@ class LinePlanStore(private val dir: String) {
         return try {
             json.decodeFromString(LinePlan.serializer(), CoreFiles.readText(f))
                 .takeIf { it.format == LinePlan.Format && it.version == LinePlan.Version }
-                ?.takeUnless { plan -> plan.corners.any { it.needsSteeringRebuild() } }
+                ?.withVerifiedSteering()
         } catch (_: SerializationException) {
             null
         } catch (_: IllegalArgumentException) {
@@ -70,12 +68,4 @@ class LinePlanStore(private val dir: String) {
     private companion object {
         const val Suffix = ".json"
     }
-}
-
-/** Old plans can carry advice already computed with an implicit FR-S ratio. Reanalyse those. */
-private fun PlanCorner.needsSteeringRebuild(): Boolean {
-    val wheels = listOfNotNull(reference.steering, target.steering, typical?.steering, confirming?.steering)
-    val comparable = target.steering?.let { reference.steering?.pushDifference(it) } != null
-    return wheels.any { it.pushDeg != null && it.model?.reliable != true } ||
-        (SteerAdvice.Less in advice.steering && !comparable)
 }

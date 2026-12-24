@@ -91,7 +91,9 @@ class SteeringModelTest {
             assertNull(steeringModelFor(first.copy(car = name)))
         }
         assertNull(steeringModelFor(first.copy(imported = ImportOrigin("VBO", "session.vbo"))))
-        assertNull(steeringModelFor(first.copy(devices = listOf(Provenance.DemoDevice))))
+        for (demo in listOf(Provenance.DemoDevice, "Demo track", "Simulated GPS")) {
+            assertNull(steeringModelFor(first.copy(devices = listOf(demo))))
+        }
         assertEquals(SteeringModel.Frs, steeringModelFor(first.copy(car = "FR-S")))
         assertEquals(synthetic, SteeringModel.fromToken(synthetic.token()))
         assertNull(SteeringModel.fromToken("VerifiedProfile:fixture:18.0"))

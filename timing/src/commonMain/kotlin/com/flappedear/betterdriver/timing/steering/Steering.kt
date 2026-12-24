@@ -97,13 +97,17 @@ data class SteeringPass(
     val model: SteeringModel? = null,
 )
 
-/** The wheel in degrees a car with [ratio] and [wheelbaseMeters] needs to follow a bend of [bendPerMeter] slowly. */
+/**
+ * The wheel in degrees needed to follow a bend of [bendPerMeter] slowly. The defaults describe
+ * the FR-S only. Pass measurements always supply both values from the vehicle's calibration.
+ */
 fun wheelForBend(bendPerMeter: Double, ratio: Double = FrsSteeringRatio, wheelbaseMeters: Double = FrsWheelbaseMeters) =
     ratio * wheelbaseMeters * bendPerMeter * DegreesPerRadian
 
 /**
  * The steering of one pass of a corner turning left ([left]) or right, from its [samples] in driving
- * order; null with fewer than three samples or a peak under [MinCornerWheelDeg].
+ * order. Returns null with fewer than three samples or a peak under [MinCornerWheelDeg].
+ * Only the excess wheel estimate requires a reliable [model].
  */
 @Suppress("ReturnCount", "CyclomaticComplexMethod")
 fun steeringPass(
