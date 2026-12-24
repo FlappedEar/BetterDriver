@@ -422,6 +422,7 @@ class RecorderService : Service() {
         active?.recording?.stop("service_destroyed", DestroyStopTimeoutMs)
         active = null
         cpu.release()
+        afterVideo.close()
         control.shutdown()
         weatherFetch.shutdown()
         super.onDestroy()
