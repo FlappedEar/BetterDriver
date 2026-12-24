@@ -19,6 +19,7 @@ import com.flappedear.betterdriver.core.ble.RaceBoxChannels
 import com.flappedear.betterdriver.core.ble.RaceBoxGatt
 import com.flappedear.betterdriver.core.ble.nmea.RcChannels
 import com.flappedear.betterdriver.debug.StartupLog
+import com.flappedear.betterdriver.gopro.GoProBinding
 import com.flappedear.betterdriver.recorder.EventKinds
 import com.flappedear.betterdriver.recorder.GnssChannels
 import com.flappedear.betterdriver.recorder.PhoneGnssChannels
@@ -30,8 +31,8 @@ import com.flappedear.betterdriver.recorder.RecordingStopText
 import com.flappedear.betterdriver.recorder.SessionInfo
 import com.flappedear.betterdriver.recorder.fake.FakeGnssSource
 import com.flappedear.betterdriver.recorder.live.LiveFixAge
-import com.flappedear.betterdriver.recorder.live.receiverFixAge
 import com.flappedear.betterdriver.recorder.live.LiveTracker
+import com.flappedear.betterdriver.recorder.live.receiverFixAge
 import com.flappedear.betterdriver.recorder.log.DebugLog
 import com.flappedear.betterdriver.recorder.log.GnssSecondLog
 import com.flappedear.betterdriver.recorder.log.HeartRateLog
@@ -149,6 +150,22 @@ class RecorderService : Service() {
         val coach: CoachLink?,
         val device: DeviceChecks,
     ) {
+        private var cameras: GoProBinding? = null
+
+        fun bind(context: Context, goPro: Boolean) {
+            coach?.bind()
+            if (goPro) {
+                cameras = GoProBinding(
+                    context.applicationContext, recording.id, recording.info.startUtcMillis, recording.startNanos,
+                ).also { it.bind() }
+            }
+        }
+
+        fun unbind() {
+            cameras?.stop()
+            coach?.unbind()
+        }
+
         /** The gear for the Gear tile (FBBD-397), fitted from this session's engine and road speed. */
         val gear = LiveGear(recording::nowMicros).also(recording.listeners::add)
     }
@@ -233,6 +250,10 @@ class RecorderService : Service() {
                 lastError = null
                 val car = intent.getStringExtra(RecorderProtocol.EXTRA_CAR).orEmpty()
                 val track = intent.getStringExtra(RecorderProtocol.EXTRA_TRACK).orEmpty()
+                if (active == null) {
+                    val enabled = intent.getBooleanExtra(GoProBinding.Enabled, false)
+                    wanted.edit().putBoolean(GoProBinding.Enabled, enabled).apply()
+                }
                 if (goForeground()) startRecording(car, track, gnssFrom(intent), sensorsFrom(intent))
             }
             RecorderProtocol.ACTION_STOP -> stopRecording()
@@ -320,10 +341,10 @@ class RecorderService : Service() {
                 sources.forEach(recording::attach)
                 main.post {
                     // Already ended on its own (storage full): no wake lock or coach binding may outlive it.
-                    if (active?.recording !== recording) return@post
+                    val owner = active?.takeIf { it.recording === recording } ?: return@post
                     cameraStatus = null
                     coachStatus = CoachStatus.None
-                    coach?.bind()
+                    owner.bind(this, wanted.getBoolean(GoProBinding.Enabled, false))
                     cpu.acquire()
                     rememberWanted(wanted, car, track, gnss, sensors)
                     val notification = recordingNotification(this, info.startUtcMillis, notificationDetail(info))
@@ -367,7 +388,7 @@ class RecorderService : Service() {
     private fun onEnded(recording: Recording, reason: String) {
         val ended = active
         if (ended == null || ended.recording !== recording) return
-        ended.coach?.unbind()
+        ended.unbind()
         ended.device.stop()
         cameraWatch.forget()
         active = null
@@ -415,7 +436,7 @@ class RecorderService : Service() {
 
     override fun onDestroy() {
         DebugLog.i(Tag, "service destroyed, recording running: ${active != null}")
-        active?.coach?.unbind()
+        active?.unbind()
         active?.device?.stop()
         clients.close()
         // Only reached with a recording running if the system destroys the service: finish it cleanly.

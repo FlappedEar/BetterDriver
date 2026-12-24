@@ -1,15 +1,16 @@
 package com.flappedear.betterdriver.gopro
 
 import com.flappedear.betterdriver.video.VideoSourceState
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 
 /** The Open GoPro start and stop the Android app and the iPhone share (FBBD-343), against a fake camera. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -106,6 +107,75 @@ class OpenGoProCameraTest {
         camera.stop()
         assertTrue(!link.recording)
         assertEquals(VideoSourceState.Idle, camera.state.value)
+    }
+
+    @Test
+    fun recorderAloneOwnsTheCameraAndAnOldStopCannotEndTheNextDrive() = runTest {
+        val link = FakeGoPro()
+        val camera = camera(link)
+        val events = mutableListOf<String>()
+        val owner = GoProSessionOwner(
+            backgroundScope,
+            begin = { id, _, _ -> events += id; camera.startNow() },
+            end = { camera.stop(); events += "stopped" },
+        )
+        owner.start("A", 0, 0)
+        owner.start("A", 0, 0)
+        runCurrent()
+        // No screen is observing state. A writer error ends A while BLE is down.
+        link.reachable = false
+        owner.stop("A")
+        owner.stop("A")
+        owner.start("B", 1, 1)
+        advanceTimeBy(1_200)
+        assertEquals(listOf("A"), events)
+        link.reachable = true
+        advanceTimeBy(1_000)
+        owner.stop("A")
+        runCurrent()
+        assertTrue(link.recording)
+        assertEquals(listOf("A", "stopped", "B"), events)
+        owner.stop("B")
+        runCurrent()
+        assertTrue(!link.recording)
+        assertEquals(2, acks.count { it.action == GoProAck.STOP && it.ok })
+        camera.close()
+    }
+
+    @Test
+    fun stopAfterWriterFailureWaitsForBleAndIsAcknowledgedOnce() = runTest {
+        val link = FakeGoPro()
+        val camera = camera(link)
+        camera.startNow()
+        runCurrent()
+        assertTrue(link.recording)
+        link.reachable = false
+        // The link drops immediately before the recorder ends, before any failed keep-alive.
+        launch { camera.stop() }
+        launch { camera.stop() }
+        advanceTimeBy(1_200)
+        link.reachable = true
+        sessionUs = 3_900_000
+        advanceTimeBy(5_000)
+        assertTrue(!link.recording)
+        assertEquals(1, link.requests.count { it.second[0].toInt() == 1 && it.second[2].toInt() == 0 })
+        assertEquals(listOf(GoProAck(GoProAck.STOP, true, sessionUs)), acks.filter { it.action == GoProAck.STOP })
+        assertEquals(sessionUs, saved.last().stopAckSessionUs)
+        camera.close()
+    }
+
+    @Test
+    fun missingCameraNeverProducesASuccessfulStop() = runTest {
+        val link = FakeGoPro()
+        val camera = camera(link)
+        camera.startNow()
+        runCurrent()
+        link.reachable = false
+        camera.stop()
+        assertIs<VideoSourceState.Failed>(camera.state.value)
+        assertEquals(listOf(false), acks.filter { it.action == GoProAck.STOP }.map { it.ok })
+        assertEquals(null, saved.last().stopAckSessionUs)
+        camera.close()
     }
 
     @Test
