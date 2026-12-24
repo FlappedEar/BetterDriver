@@ -84,6 +84,12 @@ internal interface ReviewWords {
     /** "Back on throttle: no data". */
     val throttleUnknown: String
 
+    /**
+     * The time off both pedals on the pass after the cue (FBBD-556): "0.12 s between the pedals, 1.10 s
+     * before"; null [before] when the pass before the cue was not measured.
+     */
+    fun pedalGap(seconds: Double, before: Double?): String
+
     /** "before the cue", after "than" or "as". */
     val beforeCue: String
 
@@ -193,6 +199,10 @@ internal object EnglishReview : ReviewWords {
     } + ", time between the pedals not measured"
 
     override val throttleUnknown = "Back on throttle: no data"
+
+    override fun pedalGap(seconds: Double, before: Double?) =
+        "${decimals(seconds, 2, comma)} s between the pedals" +
+            before?.let { ", ${decimals(it, 2, comma)} s before" }.orEmpty()
 
     override val beforeCue = "before the cue"
 
@@ -314,6 +324,10 @@ internal object PolishReview : ReviewWords {
     } + ", czas między pedałami niezmierzony"
 
     override val throttleUnknown = "Powrót na gaz: brak danych"
+
+    override fun pedalGap(seconds: Double, before: Double?) =
+        "${decimals(seconds, 2, comma)} s między pedałami" +
+            before?.let { ", poprzednio ${decimals(it, 2, comma)} s" }.orEmpty()
 
     override val beforeCue = "przed wskazówką"
 

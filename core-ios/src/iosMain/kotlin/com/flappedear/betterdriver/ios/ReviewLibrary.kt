@@ -42,6 +42,7 @@ import com.flappedear.betterdriver.coach.resultLine
 import com.flappedear.betterdriver.coach.keepExerciseOutcome
 import com.flappedear.betterdriver.coach.answerExercise as keepAnswer
 import com.flappedear.betterdriver.coach.exerciseCards as sharedExerciseCards
+import com.flappedear.betterdriver.coach.measured
 import com.flappedear.betterdriver.coach.notSaid
 import com.flappedear.betterdriver.coach.rememberCueCounts
 import com.flappedear.betterdriver.feature.analysis.CoachingCardUi
@@ -563,17 +564,19 @@ class ReviewLibrary(base: String) {
 
     /**
      * The coach review of session [id] (FBBD-99), as Android's CueReviewRoute reads it: only its
-     * events, so an hour at 25 Hz is not held in memory for them. A missing or damaged session has no
-     * cues, never an error. Off the main thread.
+     * events, so an hour at 25 Hz is not held in memory for them, unless a cue asked for brake to
+     * throttle, whose time between the pedals the whole session's analysis measures (FBBD-556). A
+     * missing or damaged session has no cues, never an error. Off the main thread.
      */
     // A session that cannot be read has no cues, whatever the reason.
     @Suppress("TooGenericExceptionCaught")
     fun cueReview(id: String): CoachReviewUi {
-        val review = try {
+        val said = try {
             CueReview.of(store.read(id, samples = false).events)
         } catch (_: Exception) {
             CueReview(emptyList(), 0)
         }
+        val review = said.measured(id, ::tracks) { store.read(id) }
         return CoachReviewUi(review.summary, review.notSaid, review.cues.map { it.card() })
     }
 

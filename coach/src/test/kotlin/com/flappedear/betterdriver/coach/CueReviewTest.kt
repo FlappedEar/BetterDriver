@@ -160,7 +160,10 @@ class CueReviewTest {
         events.forEach { coached.eventAt(it.tMicros, it.kind, it.text) }
         coached.stop()
         assertEquals(CueReview.of(events), CueReview.read(store, coached.id))
+        // No cue asked for brake to throttle, so the tracks and the samples are left alone (FBBD-556).
+        assertEquals(CueReview.of(events), CueReview.read(store, coached.id) { error("tracks read") })
         assertEquals(CueReview(emptyList(), 0), CueReview.read(store, "gone"))
+        assertEquals(CueReview(emptyList(), 0), CueReview.read(store, "gone") { error("tracks read") })
         // Its metadata gone: unreadable.
         assertTrue(File(store.dir(coached.id), "meta.properties").delete())
         assertTrue(CueReview.read(store, coached.id).cues.isEmpty())

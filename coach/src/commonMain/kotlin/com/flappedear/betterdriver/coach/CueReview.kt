@@ -4,8 +4,17 @@ import com.flappedear.betterdriver.recorder.RecorderEvent
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** One spoken cue and, for a corner cue, the pass right after it; null until the corner was driven again. */
-data class ReviewedCue(val cue: Cue, val result: CoachEvents.Result?) {
+/**
+ * One spoken cue and, for a corner cue, the pass right after it ([result], logged at [resultMicros]); null
+ * until the corner was driven again. [pedals] is the time between the pedals on that pass, for a
+ * brake-to-throttle cue whose session was measured ([measured], FBBD-556); the events alone never have it.
+ */
+data class ReviewedCue(
+    val cue: Cue,
+    val result: CoachEvents.Result?,
+    val resultMicros: Long? = null,
+    val pedals: PedalGap? = null,
+) {
     /**
      * Whether the driver did what the cue asked (FBBD-530); null without a pass after it, and for a cue
      * that asks for nothing (a lap time, a praise). As logged, or for a session from before FBBD-532
@@ -17,14 +26,15 @@ data class ReviewedCue(val cue: Cue, val result: CoachEvents.Result?) {
             val r = result?.takeIf { cue.kind == CueKind.Corner }
             val asked = cue.asked
             val parts = asked.map(::partMove)
+            val aboutPedals = asked.any { it is Advice.BrakeToThrottle }
             return when {
                 r == null -> null
                 // Earlier builds graded the pedal interval by pickup distance, even in logs with
-                // move=done or move=not_done. Only another part can establish failure here.
-                r.move != null && asked.none { it is Advice.BrakeToThrottle } -> r.move
+                // move=done or move=not_done. Here each part is judged by its own measure instead.
+                r.move != null && !aboutPedals -> r.move
                 Move.NotDone in parts -> Move.NotDone
                 parts.isEmpty() || Move.NoData in parts -> Move.NoData
-                else -> if (r.improved) Move.Done else Move.NotDone
+                else -> if (aboutPedals || r.improved) Move.Done else Move.NotDone
             }
         }
 
@@ -33,7 +43,9 @@ data class ReviewedCue(val cue: Cue, val result: CoachEvents.Result?) {
         val r = result
         val before = cue.before
         return when {
-            r == null || before == null || ask is Advice.BrakeToThrottle -> Move.NoData
+            r == null || before == null -> Move.NoData
+            // By the time between the pedals alone, never by where the throttle came back (FBBD-556).
+            ask is Advice.BrakeToThrottle -> pedals?.move ?: Move.NoData
             r.improved -> Move.Done
             // The gear is logged, not worked out: the passes carry no engine speed (FBBD-556).
             ask is Advice.Gear -> r.gear?.let { if (it <= ask.gear) Move.Done else Move.NotDone } ?: Move.NoData
@@ -115,7 +127,7 @@ data class CueReview(val cues: List<ReviewedCue>, val problems: Int) {
                         }
                     CoachEvents.RESULT -> CoachEvents.parseResult(e.text)?.let { r ->
                         val i = latest.remove(r.seq) ?: return@let
-                        cues[i] = cues[i].copy(result = r)
+                        cues[i] = cues[i].copy(result = r, resultMicros = e.tMicros)
                     }
                     CoachEvents.PROBLEM -> unsaidSeq(e.text)?.let {
                         latest.remove(it)
@@ -205,7 +217,7 @@ private fun ReviewedCue.partChange(
         // An old session logged only that he was in the gear, or a lower one.
         is Advice.Gear ->
             if (r.gear == null && r.improved) words.gearAtMost(ask.gear) else words.gear(r.gear, r.gearBefore)
-        is Advice.BrakeToThrottle -> by?.let { throttleChange(it, precise, words) } ?: words.throttleUnknown
+        is Advice.BrakeToThrottle -> pedalChange(by, precise, words)
         else -> null
     }
     val change = own ?: PhraseBook.of(cue.language).change(Moved(ask, by?.takeIf { precise }))
@@ -215,13 +227,18 @@ private fun ReviewedCue.partChange(
 }
 
 /**
- * "Back on throttle 11 m earlier than before, time between the pedals not measured", [by] metres. The cue
- * is about that time, but the coach's passes do not carry it (the analysis has it, after the session) and
- * metres do not give it: so where the throttle came back, never seconds, and never that it was done.
+ * "0.12 s between the pedals, 1.10 s before", as measured after the session ([ReviewedCue.pedals]). The
+ * seconds are the pedals' own times, so they are said whatever the positions' confidence. Where they were
+ * not measured, "Back on throttle 11 m earlier than before, time between the pedals not measured", [by]
+ * metres: they do not give the time the cue is about, so never seconds, and never that it was done.
  */
-private fun throttleChange(by: Double, precise: Boolean, words: ReviewWords): String {
-    val m = by.roundToInt()
-    return words.backOnThrottle(direction(m, NearMeters), abs(m).takeIf { precise })
+private fun ReviewedCue.pedalChange(by: Double?, precise: Boolean, words: ReviewWords): String {
+    val m = by?.roundToInt()
+    return when {
+        pedals != null -> words.pedalGap(pedals.seconds, pedals.beforeSeconds)
+        m != null -> words.backOnThrottle(direction(m, NearMeters), abs(m).takeIf { precise })
+        else -> words.throttleUnknown
+    }
 }
 
 /**

@@ -66,7 +66,13 @@ line and returns what to say and when.
   Gear cues record `gear_before` and `gear` because the logged passes omit engine speed (FBBD-556).
   For brake-to-throttle exercises, `improved` tracks earlier pickup. The live pass lacks the brake
   release needed to measure the interval, so `move=no_data`. The voice, live line and review give
-  no credit for the exercise from position alone. The interval is measured in post-session analysis.
+  no credit for the exercise from position alone. The review measures the interval from the recorded
+  pedals (`PedalGap`, FBBD-556): `CueReview.measured` analyses the session only when such a cue was
+  driven again, off the main thread, and takes the release and throttle times of that one pass from
+  `brakeToThrottleGaps` (FBBD-417). The pass is the one driven in the coach's window (it ends when the
+  result is logged), at the cue's `corner_id`, or without one at the corner of the apex; the pass before
+  is found by counting back unbroken laps. Anything but exactly one match is no data. Under
+  `GapThresholds.gapSeconds` (0.3 s, unvalidated, FBBD-420) the pass has no gap and the cue is done.
 - **Settled advice** (FBBD-532). When a well-measured pass beats the target by 50 ms and the problem is
   gone, that advice is left out (`SettledAsks`) until a pass differs from the one that settled it the
   way the advice describes, or the target gets quicker than that pass. Only that advice: the rest of

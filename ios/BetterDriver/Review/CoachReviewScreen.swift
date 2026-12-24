@@ -86,7 +86,7 @@ struct CoachReviewScreen: View {
         }
         .task(id: link) {
             let id = link.id
-            // Only the session's events are read, off the main thread.
+            // Off the main thread: a brake-to-throttle cue has the whole session analysed (FBBD-556).
             review = await Task.detached(priority: .userInitiated) { ReviewBridge.coachReview(id) }.value
         }
     }

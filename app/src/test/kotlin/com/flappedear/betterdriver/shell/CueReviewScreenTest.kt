@@ -14,6 +14,7 @@ import com.flappedear.betterdriver.coach.Cue
 import com.flappedear.betterdriver.coach.CueKind
 import com.flappedear.betterdriver.coach.CueReview
 import com.flappedear.betterdriver.coach.Move
+import com.flappedear.betterdriver.coach.PedalGap
 import com.flappedear.betterdriver.coach.Problem
 import com.flappedear.betterdriver.coach.ReviewedCue
 import com.flappedear.betterdriver.core.ui.TrackTheme
@@ -62,7 +63,11 @@ class CueReviewScreenTest {
         val result = CoachEvents.Result(
             5, after, move == Move.Done, gainMicros, Confidence.HIGH, move = move, problem = problem,
         )
-        val review = CueReview(listOf(ReviewedCue(cue, result)), problems = 0)
+        show(ReviewedCue(cue, result), layout)
+    }
+
+    private fun show(cue: ReviewedCue, layout: LayoutSize) {
+        val review = CueReview(listOf(cue), problems = 0)
         compose.setContent {
             AppScreen {
                 gain = TrackTheme.colors.gain
@@ -95,6 +100,28 @@ class CueReviewScreenTest {
     @Config(qualifiers = Devices.TabletLandscape)
     fun aCueDoneAtALossIsDoneWithRedTimesOnATablet() =
         doneAtALoss(LayoutSize(WidthClass.Expanded, HeightClass.Medium))
+
+    /** Brake to throttle by its measured seconds, its verdict apart from a slower corner (FBBD-556). */
+    private fun measuredPedals(layout: LayoutSize) {
+        val cue = Cue(
+            5, 0, 5, CueKind.Corner, "Turn 2, brake to throttle", 2, Advice.BrakeToThrottle(), before,
+        )
+        val after = before.copy(lap = 5, timeMicros = before.timeMicros + 200_000)
+        val result = CoachEvents.Result(5, after, false, -200_000, Confidence.HIGH, move = Move.NoData)
+        show(ReviewedCue(cue, result, pedals = PedalGap(0.12, 1.1)), layout)
+        assertTrue("the verdict has the time's colour", colorOf("Done") !in listOf(gain, loss))
+        compose.onNodeWithText("0.12 s between the pedals, 1.10 s before").assertExists()
+        assertEquals(loss, colorOf("Corner 0.20 s slower than before the cue"))
+        compose.onNodeWithText("1 cue · 1 of 1 done · 0 of 1 corners faster").assertExists()
+    }
+
+    @Test
+    fun aMeasuredPedalGapIsSaidInSeconds() = measuredPedals(LayoutSize.Phone)
+
+    @Test
+    @Config(qualifiers = Devices.TabletLandscape)
+    fun aMeasuredPedalGapIsSaidInSecondsOnATablet() =
+        measuredPedals(LayoutSize(WidthClass.Expanded, HeightClass.Medium))
 
     @Test
     fun aFasterPassAnotherWayIsNotDoneWithGreenTimes() {
