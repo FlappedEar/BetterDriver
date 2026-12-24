@@ -108,19 +108,13 @@ class IosBackups(private val base: String) {
      * if that fails too, [blocked] stays true until [finishOrClear] completes it.
      */
     @Throws(Exception::class)
-    @Suppress("TooGenericExceptionCaught") // Any failure is passed on after the finishing try.
     fun restore(backup: StagedBackup, replace: Boolean): RestoreResult {
         refuseWhileRecording()
-        try {
-            return restorer.restore(
-                backup,
-                if (replace) RestoreMode.REPLACE else RestoreMode.MERGE,
-                beforeCommit = ::refuseWhileRecording,
-            )
-        } catch (e: Throwable) {
-            if (restorer.pending) gate.finish()
-            throw e
-        }
+        return gate.restore(
+            backup,
+            if (replace) RestoreMode.REPLACE else RestoreMode.MERGE,
+            beforeCommit = ::refuseWhileRecording,
+        )
     }
 
     /** Drops a checked backup that will not be restored. */
