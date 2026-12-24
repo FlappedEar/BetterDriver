@@ -223,7 +223,9 @@ object CoachEvents {
         cue.cornerId?.let { append(" corner_id=").append(it) }
         if (cue.kind == CueKind.Corner) append(" conf=").append(cue.confidence.name)
         if (cue.doubts.isNotEmpty()) append(" why=").append(cue.doubts.joinToString(",") { it.code })
-        cue.praise?.let { append(" praise=").append(it.name) }
+        // A build before FBBD-532 knows no OwnWay and would drop the cue: to it, the cue worked.
+        cue.praise?.let { append(" praise=").append(if (it == Praise.OwnWay) Praise.Worked.name else it.name) }
+        if (cue.praise == Praise.OwnWay) append(OwnWayField)
         cue.praised?.let { append(" praised=").append(passText(it)) }
         if (cue.language != CoachLanguage.English) append(" lang=").append(cue.language.tag)
         cue.sayMicros?.let { append(" say_ms=").append(it / MicrosPerMilli) }
@@ -281,6 +283,7 @@ object CoachEvents {
         append(" gain_us=").append(r.gainMicros)
         append(" after=").append(passText(r.after))
         append(" conf=").append(r.confidence.name)
+        r.outcome?.let { append(" move=").append(it.move.code).append(" problem=").append(it.problem.code) }
     }
 
     /** A cue read back from its event; null if the text is not one. */
@@ -306,7 +309,7 @@ object CoachEvents {
             confidence = Confidence.parse(fields["conf"]) ?: Confidence.HIGH,
             doubts = fields["why"]?.split(',')?.filter { it.isNotEmpty() }.orEmpty()
                 .map { CueDoubt(it, CueDoubts.cap(it), CueDoubts.text(it)) },
-            praise = fields["praise"]?.let(Praise::valueOf),
+            praise = fields["praise"]?.let(Praise::valueOf)?.let { if ("own_way" in fields) Praise.OwnWay else it },
             praised = corner?.let { c -> fields["praised"]?.let { parsePass(c, it) } },
             language = CoachLanguage.entries.firstOrNull { it.tag == fields["lang"] } ?: CoachLanguage.English,
             sayMicros = fields["say_ms"]?.toLongOrNull()?.let { it * MicrosPerMilli },
@@ -316,7 +319,9 @@ object CoachEvents {
 
     /**
      * A result read back: the cue's [seq], the pass after it, whether it improved, the gain, and how
-     * far the pass after it can be trusted ([confidence], FBBD-177).
+     * far the pass after it can be trusted ([confidence], FBBD-177). Whether the cue was carried out,
+     * where that could be told, and whether its problem was gone ([move], [problem], FBBD-532) are null
+     * in a result logged before.
      */
     data class Result(
         val seq: Int,
@@ -324,6 +329,8 @@ object CoachEvents {
         val improved: Boolean,
         val gainMicros: Long,
         val confidence: Confidence,
+        val move: Move? = null,
+        val problem: Problem? = null,
     )
 
     fun parseResult(text: String): Result? = runCatching {
@@ -337,6 +344,8 @@ object CoachEvents {
             gainMicros = f.getValue("gain_us").toLong(),
             // A result logged before FBBD-177 has no grade: not known to be High, so no numbers for it.
             confidence = Confidence.parse(f["conf"]) ?: Confidence.MEDIUM,
+            move = Move.parse(f["move"]),
+            problem = Problem.parse(f["problem"]),
         )
     }.getOrNull()
 
@@ -408,6 +417,7 @@ object CoachEvents {
         }
     }
 
+    private const val OwnWayField = " own_way=1"
     private const val Vague = "vague"
     private const val LatePrefix = "late "
     private const val NoVoicePrefix = "no voice "

@@ -57,6 +57,16 @@ line and returns what to say and when.
   the line only when that straight has no corner cue.
 - **Results.** The pass right after a cue says whether the driver moved at least
   half of what was asked, and the time gained across the corner (FBBD-28).
+  `CueOutcome` (FBBD-532) keeps the answers apart: done, not done or no data; the time against the
+  pass the cue came from and against the target (level when closer than 50 ms); and whether the
+  problem is gone, still there or cannot be told. A front that slid, a rear that stepped out and a
+  corner in pieces are read on the wheel whatever the time; any other advice names time lost to the
+  target, gone once none is lost that way. The log's `improved` still means "every part done";
+  `move=` and `problem=` follow it.
+- **Settled advice** (FBBD-532). When a well-measured pass beats the target by 50 ms and the problem is
+  gone, that advice is left out (`SettledAsks`) until a pass differs from the one that settled it the
+  way the advice describes, or the target gets quicker than that pass. Only that advice: the rest of
+  the corner is coached as before.
 
 ## Picked corners (FBBD-148)
 

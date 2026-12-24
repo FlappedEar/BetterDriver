@@ -91,7 +91,7 @@ fun stillNeeds(
  * What to ask for at [corner] (FBBD-410): [cornerAdvice] from the [usual] pass, only where the [last]
  * pass still needs it too ([stillNeeds]). A one-off mistake on the last lap asks for nothing the other
  * laps do not need, and a change the driver made on the last lap is not asked for again. The numbers
- * are the usual pass's.
+ * are the usual pass's. Only advice that passes [keep] is a candidate, as in [cornerAdvice].
  */
 @Suppress("LongParameterList") // The passes, the corner and the gear as cornerAdvice takes them.
 fun recentAdvice(
@@ -101,10 +101,11 @@ fun recentAdvice(
     corner: Corner,
     plannedGear: Int? = null,
     gearbox: Gearbox? = null,
+    keep: (Advice) -> Boolean = { true },
 ): List<Advice> {
-    if (usual === last) return cornerAdvice(usual, target, corner, plannedGear, gearbox)
+    if (usual === last) return cornerAdvice(usual, target, corner, plannedGear, gearbox, keep)
     // Filtered before the two-per-cue limit, so a change already made leaves room for one still needed.
     return cornerAdvice(usual, target, corner, plannedGear, gearbox) {
-        stillNeeds(it, last, target, corner, plannedGear, gearbox)
+        stillNeeds(it, last, target, corner, plannedGear, gearbox) && keep(it)
     }
 }
