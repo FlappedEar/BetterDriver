@@ -1,4 +1,4 @@
-name: FBBD-571 stability and hosted build
+name: FBBD-571 final observations
 on:
   push:
     branches: [codex/fbbd-571-corner-dynamics]
@@ -52,3 +52,20 @@ jobs:
           PY
       - name: Linux build with Android and detekt
         run: ./gradlew build detekt --continue --console=plain
+      - name: Summarise all Linux test reports
+        if: success() || failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from xml.etree import ElementTree
+          for folder in sorted(Path(".").glob("*/build/test-results/*")):
+              reports = list(folder.glob("TEST-*.xml"))
+              if not reports:
+                  continue
+              totals = [0, 0, 0, 0]
+              for report in reports:
+                  suite = ElementTree.parse(report).getroot()
+                  counts = [int(suite.get(key, "0")) for key in ["tests", "failures", "errors", "skipped"]]
+                  totals = [a + b for a, b in zip(totals, counts)]
+              print("Linux totals", str(folder), totals)
+          PY

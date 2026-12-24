@@ -72,10 +72,10 @@ private fun gravityScale(unit: String): Double? = when (unit) {
     else -> null
 }
 
-private val IndependentMotion = setOf(
+private val IndependentMotion = setOf<Provenance?>(
     Provenance.MEASURED_ACCELEROMETER, Provenance.MEASURED_CAN, Provenance.MEASURED_OBD,
 )
-private val Navigation = setOf(Provenance.MEASURED_GPS, Provenance.MEASURED_GNSS_RECEIVER)
+private val Navigation = setOf<Provenance?>(Provenance.MEASURED_GPS, Provenance.MEASURED_GNSS_RECEIVER)
 
 private fun inertialBinding(name: String, unit: String, provenance: Provenance?): MotionBinding? {
     val source = if (provenance in IndependentMotion) MotionSource.Inertial else MotionSource.Derived

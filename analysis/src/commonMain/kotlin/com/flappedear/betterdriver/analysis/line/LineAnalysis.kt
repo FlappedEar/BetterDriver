@@ -466,6 +466,9 @@ internal class LineReader(
     }
 }
 
+private fun wheelAdvice(wheel: SteeringPass?, aim: SteeringPass?, tighterBy: Double?): List<SteerAdvice> =
+    if (wheel != null && aim != null) steeringAdvice(wheel, aim, tighterBy) else emptyList()
+
 /** What [target] does differently from [reference] in a corner, beyond [thresholds]. */
 fun advise(
     reference: LinePass,
@@ -482,8 +485,7 @@ fun advise(
     val wheel = reference.steering
     val aim = target.steering
     if (wheel?.stabilityHold == true || aim?.stabilityHold == true) {
-        val safe = if (wheel != null && aim != null) steeringAdvice(wheel, aim, null) else emptyList()
-        return CornerAdvice(steering = safe)
+        return CornerAdvice(steering = wheelAdvice(wheel, aim, null))
     }
     val tighterBy = if (reference.apexOffsetMeters != null && target.apexOffsetMeters != null) {
         (target.apexOffsetMeters - reference.apexOffsetMeters) * if (turnsLeft) 1.0 else -1.0
@@ -502,11 +504,7 @@ fun advise(
         tighterMeters = tighter,
         minimumSpeedKmh = speed,
         pickupMeters = place(reference.pickupMeters, target.pickupMeters),
-        steering = if (reference.steering != null && target.steering != null) {
-            steeringAdvice(reference.steering, target.steering, tighterBy)
-        } else {
-            emptyList()
-        },
+        steering = wheelAdvice(wheel, aim, tighterBy),
     )
 }
 
