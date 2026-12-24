@@ -21,8 +21,9 @@ internal class GradedPasses(
 /** Only comparable, moving passes can set the time against which slower passes are graded. */
 internal fun gradePasses(passes: List<CornerPass>): GradedPasses? {
     val timed = passes.filter { it.comparable() }.sortedBy { it.lapIndex }
-    val unit = timed.firstOrNull { kmhPer(it.speedUnit) != null }?.speedUnit.orEmpty()
-    val scale = kmhPer(unit) ?: 1.0
+    val measured = timed.filter { it.minimumSpeed != null }
+    val unit = measured.firstOrNull { kmhPer(it.speedUnit) != null }?.speedUnit
+        ?: measured.firstOrNull()?.speedUnit.orEmpty()
     val stopped = apparentStops(timed)
     val bestSeconds = timed.filterNot { it in stopped }.minOfOrNull { it.seconds!! } ?: return null
     val graded = timed.map { p ->
@@ -35,7 +36,7 @@ internal fun gradePasses(passes: List<CornerPass>): GradedPasses? {
             entryTime = p.entryTime,
             exitTime = p.exitTime,
             seconds = s,
-            minimumSpeed = p.minKmh()?.div(scale),
+            minimumSpeed = p.speedIn(unit),
             brakingMeters = p.brakingBeforeEntryMeters,
             brakingInferred = p.brakingInferred,
             lossSeconds = loss,
@@ -52,6 +53,10 @@ internal fun gradePasses(passes: List<CornerPass>): GradedPasses? {
 private fun CornerPass.comparable(): Boolean =
     seconds != null && seconds.isFinite() && seconds > 0.0 &&
         (minimumSpeed == null || (minimumSpeed.isFinite() && minimumSpeed >= 0.0))
+
+// Raw speeds with the same unit remain comparable even when the stop threshold cannot be applied.
+private fun CornerPass.speedIn(unit: String): Double? =
+    if (speedUnit == unit) minimumSpeed else kmhPer(unit)?.let { minKmh()?.div(it) }
 
 private fun CornerPass.minKmh(): Double? = kmhPer(speedUnit)?.let { factor -> minimumSpeed?.times(factor) }
 

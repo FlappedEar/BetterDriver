@@ -116,6 +116,26 @@ class DriveTakeawaysTest {
     }
 
     @Test
+    fun aSharedUnconvertedUnitKeepsTheOriginalMeasurements() {
+        for (unit in listOf("kn", "")) {
+            val laps = listOf(pass(1, 7.0, 12.0), pass(2, 7.1, 10.0)).map { it.copy(speedUnit = unit) }
+            val corner = assertNotNull(cornerTakeaway("c2", "Corner 2", laps))
+            assertEquals(unit, corner.speedUnit)
+            assertEquals(12.0, corner.best.minimumSpeed)
+            assertEquals(11.0, corner.typicalMinimumSpeed)
+            assertEquals(1.0, corner.speedGain)
+        }
+    }
+
+    @Test
+    fun unsupportedUnitsAreNeverComparedWithKilometresPerHour() {
+        val passes = listOf(pass(1, 7.3, 5.0).copy(speedUnit = "kn"), pass(2, 7.0, 25.0))
+        val turn = assertNotNull(cornerTakeaway("c2", "Corner 2", passes))
+        assertEquals(25.0, turn.best.minimumSpeed)
+        assertNull(turn.speedGain)
+    }
+
+    @Test
     fun aStopIsAnIncidentWhateverTheTime() {
         val c = cornerTakeaway("c3", "Corner 3", listOf(pass(1, 3.0), pass(2, 3.5, minKmh = 4.0), pass(3, 3.05)))!!
         assertEquals(listOf(2), c.incidents.map { it.lapNumber })
