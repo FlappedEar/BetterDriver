@@ -86,15 +86,77 @@ final class RecordingTests: XCTestCase {
     }
 
     /// Says nothing aloud, and remembers what it was asked to say.
-    private final class SilentSpeaker: NSObject, CoachSpeaker {
+    private final class SilentSpeaker: NSObject, RecordingVoice {
         private(set) var said: [String] = []
-        var speaking: Bool { false }
+        var speaking = false
+        private(set) var closed = false
+
+        func shutdown() { closed = true }
 
         func say(text: String, speech: CoachSpeech) -> Bool {
             said.append(text)
             speech.started(route: "speaker", device: "Speaker", clip: false)
             speech.ended(end: "done")
             return true
+        }
+    }
+
+    func testManualVoicePreviewIsOnlyAvailableOutsideRecording() {
+        for polish in [true, false] {
+            let settings = LiveCoachKt.coachSettings(polish: polish, audioDelayMillis: 0)
+            XCTAssertNil(VoiceTester.preview(settings, recording: true))
+            XCTAssertEqual(VoiceTester.preview(settings, recording: false),
+                           polish ? "To jest próba głosu." : "This is a voice test.")
+        }
+    }
+
+    /// FBBD-546: with the microphone held, a timer tick must never ask for speech. The
+    /// coach itself can still speak (see the timed lap below). No real camera access or sleep.
+    func testRecordingNeverSpeaksATestPhrase() throws {
+        let controller = RecordingController.shared
+        let core = SettingsCore.shared
+        let use = AudioSessionUse.shared
+        use.microphoneStarted()
+        defer {
+            controller.stop()
+            use.microphoneStopped()
+        }
+        for mode in core.verbosities {
+            let settings = core.withVerbosity(s: core.coachSettings(text: nil), v: mode)
+            let enabled = RecordingController.sessionCoach(settings, phoneDelayMillis: 0) != nil
+            XCTAssertEqual(enabled, mode.name != "Off")
+            for scenario in ["no fix", "catalogue", "saved", "changing", "busy"] {
+                let live = try start(receiverHasG: false)
+                let voice = SilentSpeaker()
+                let camera = PhoneCamera(log: PhoneVideoLog(session: live), mode: .standard) { _ in }
+                controller.attachForTesting(live, camera: camera, voice: enabled ? voice : nil)
+                let waiting = live.screen()
+                func track(saved: Bool) -> LiveScreen {
+                    LiveScreen(live: waiting.live, timing: nil, place: "Ring", placeSaved: saved,
+                               stoppedReason: nil, coach: nil)
+                }
+                let catalogue = track(saved: false)
+                let saved = track(saved: true)
+                for tick in 0...3600 {
+                    let seconds = Double(tick) / 4
+                    voice.speaking = scenario == "busy" && seconds < 450
+                    let screen: LiveScreen
+                    switch scenario {
+                    case "catalogue": screen = catalogue
+                    case "saved": screen = saved
+                    case "changing": screen = seconds < 60 ? waiting : seconds < 450 ? saved : catalogue
+                    default: screen = waiting
+                    }
+                    controller.refresh(screen, at: Date(timeIntervalSince1970: seconds))
+                }
+                XCTAssertNotNil(controller.screen)
+                controller.stop()
+                controller.refresh(waiting, at: Date(timeIntervalSince1970: 1200))
+                XCTAssertNil(controller.screen)
+                XCTAssertEqual(voice.said, [], "\(mode.name) / \(scenario)")
+                XCTAssertEqual(voice.closed, enabled)
+                XCTAssertTrue(use.recording)
+            }
         }
     }
 

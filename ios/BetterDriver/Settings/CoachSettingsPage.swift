@@ -38,6 +38,7 @@ private func voices(_ l: CoachLanguage) -> [AVSpeechSynthesisVoice] {
 /// Each change is saved at once and applies from the next session.
 struct CoachSettingsPage: View {
     @EnvironmentObject private var settings: SettingsModel
+    @EnvironmentObject private var recorder: RecordingController
     @State private var delay: Double = 0
     @State private var rate: Double = 1
     @State private var pitch: Double = 1
@@ -63,9 +64,13 @@ struct CoachSettingsPage: View {
             ShellCard { voiceAndSpeed(s) }
             ShellCard {
                 HStack {
-                    DimText("Plays “\(SettingsCore.shared.sampleCue(language: s.language))” on the current audio output.")
-                    Spacer()
-                    Button("Test voice") { tester.say(s) }.tint(Palette.accent)
+                    if let text = VoiceTester.preview(s, recording: recorder.isRecording) {
+                        DimText("When parked, play “\(text)” on the current audio output.")
+                        Spacer()
+                        Button("Test voice") { tester.say(s) }.tint(Palette.accent)
+                    } else {
+                        DimText("Voice test unavailable while recording.")
+                    }
                 }
             }
             ShellLabel("Advanced")
@@ -75,6 +80,10 @@ struct CoachSettingsPage: View {
             delay = Double(s.audioDelayMillis) / 1_000
             rate = Double(s.speech.rate)
             pitch = Double(s.speech.pitch)
+        }
+        .onDisappear { tester.stop() }
+        .onChange(of: recorder.isRecording) { _, recording in
+            if recording { tester.stop() }
         }
         .sheet(item: $picking) { pick in
             switch pick {
@@ -237,14 +246,24 @@ private struct PickSheet<Content: View>: View {
 final class VoiceTester {
     private let synthesizer = AVSpeechSynthesizer()
 
+    static func preview(_ s: CoachSettings, recording: Bool) -> String? {
+        recording ? nil : SettingsCore.shared.sampleCue(language: s.language)
+    }
+
+    func stop() {
+        synthesizer.stopSpeaking(at: .immediate)
+    }
+
+    @MainActor
     func say(_ s: CoachSettings) {
+        guard let text = Self.preview(s, recording: RecordingController.shared.isRecording) else { return }
         AppLog.i("OutputDelay", CoachVoice.delayLine)
-        let utterance = AVSpeechUtterance(string: SettingsCore.shared.sampleCue(language: s.language))
+        let utterance = AVSpeechUtterance(string: text)
         utterance.voice = CoachVoiceChoice.voice(s)
         utterance.rate = CoachVoiceChoice.rate(s)
         utterance.pitchMultiplier = s.speech.pitch
         if UITestMode.quietVoice { utterance.volume = 0 }
-        synthesizer.stopSpeaking(at: .immediate)
+        stop()
         synthesizer.speak(utterance)
     }
 
