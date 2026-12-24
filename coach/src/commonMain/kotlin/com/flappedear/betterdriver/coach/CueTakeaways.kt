@@ -20,8 +20,8 @@ data class CoachedCorner(val corner: CornerTakeaway, val cues: List<CornerCue>)
 
 /**
  * The drive's takeaways with the coach's cues on the corners they were about (FBBD-531). A cue is placed
- * by when its corner was driven, not by the number it said: the coach's numbering may not be the
- * track's (FBBD-527), and a real track's corners may have no names at all. [unplaced] counts the corner
+ * by track identity and lap, with a guarded time match for older recordings. Spoken turn numbers
+ * can differ from analysis numbers (FBBD-527). [unplaced] counts the corner
  * cues with a result that no corner pass of the analysis matched.
  */
 data class CoachedTakeaways(val drive: DriveTakeaways, val corners: List<CoachedCorner>, val unplaced: Int) {
@@ -34,33 +34,27 @@ data class CoachedTakeaways(val drive: DriveTakeaways, val corners: List<Coached
          * [drive] with the corner cues of [events] laid over it. [originMicros] is the session clock of
          * the first sample, where the analysis's telemetry seconds start.
          *
-         * A cue's pass after it is measured over the coach's window, which ends when its result is
-         * logged and lasts [CornerPass.timeMicros] of the pass: the analysis corner whose pass overlaps
-         * that window most is the corner the cue was about.
+         * The result timestamp comes from the same restart-aware pairing as the review.
          */
         fun of(drive: DriveTakeaways, events: List<RecorderEvent>, originMicros: Long): CoachedTakeaways {
-            val review = CueReview.of(events)
-            val results = events.filter { it.kind == CoachEvents.RESULT }
-                .mapNotNull { e -> CoachEvents.parseResult(e.text)?.let { it to e.tMicros } }
-            val passes = drive.corners.flatMap { k -> k.passes.map { k to it } }
+            val results = mutableListOf<Pair<ReviewedCue, Double>>()
+            CueReview.paired(events) { cue, time ->
+                if (cue.cue.kind == CueKind.Corner) results += cue to (time - originMicros) / MicrosPerSecond
+            }
+            val passes = drive.corners.flatMap { k -> k.passes.map { k to it } }.groupBy { it.second.lapNumber }
             val placed = mutableMapOf<String, MutableList<CornerCue>>()
             var unplaced = 0
-            for (c in review.cues.filter { it.result != null && it.cue.kind == CueKind.Corner }) {
-                val r = c.result!!
-                val logged = results.filter { it.first == r && it.second >= c.cue.tMicros }.minOfOrNull { it.second }
-                val end = logged?.let { (it - originMicros) / MicrosPerSecond }
-                val match = end?.let { e ->
-                    val start = e - r.after.timeMicros / MicrosPerSecond
-                    passes.map { (k, p) -> Triple(k, p, overlap(p, start, e)) }
-                        .filter { it.third > 0 }.maxByOrNull { it.third }
-                }
+            for ((c, end) in results.sortedBy { it.first.cue.tMicros }) {
+                val lap = checkNotNull(c.result).after.lap
+                val match = match(c, drive.identityRevision, passes[lap].orEmpty(), end)
                 if (match == null) {
                     unplaced++
                 } else {
                     val (corner, after) = match
                     val said = (c.cue.tMicros - originMicros) / MicrosPerSecond
-                    val before = corner.passes.filter { (it.exitTime ?: Double.MAX_VALUE) <= said }
-                        .maxByOrNull { it.exitTime!! }
+                    val before = corner.passes.filter {
+                        it.lapNumber < after.lapNumber && (it.exitTime ?: Double.MAX_VALUE) <= said
+                    }.maxByOrNull { it.exitTime!! }
                     placed.getOrPut(corner.cornerId) { mutableListOf() } += CornerCue(c, before, after)
                 }
             }
@@ -68,11 +62,54 @@ data class CoachedTakeaways(val drive: DriveTakeaways, val corners: List<Coached
             return CoachedTakeaways(drive, corners, unplaced)
         }
 
-        /** Seconds of pass [p] inside [start]..[end]; 0 for a pass without its times. */
-        private fun overlap(p: TakeawayPass, start: Double, end: Double): Double {
-            val a = p.entryTime
-            val b = p.exitTime
-            return if (a == null || b == null) 0.0 else max(0.0, min(b, end) - max(a, start))
+        private const val MinWindowShare = 0.40
+        private const val MinPassShare = 0.50
+        private const val MaxRunnerUpShare = 0.90
+
+        /** Only compare passes on the result lap. A known revision mismatch is not a time fallback. */
+        private fun match(
+            reviewed: ReviewedCue,
+            revision: Int?,
+            passes: List<Pair<CornerTakeaway, TakeawayPass>>,
+            end: Double,
+        ): Pair<CornerTakeaway, TakeawayPass>? {
+            val cue = reviewed.cue
+            val after = checkNotNull(reviewed.result).after
+            val seconds = after.timeMicros / MicrosPerSecond
+            val incompatible = cue.identityRevision != null && revision != null && cue.identityRevision != revision
+            val differentPass = cue.lap != after.lap || cue.corner != after.corner
+            if (incompatible || differentPass || seconds <= 0.0) return null
+            val candidates = passes.filter { (k, _) -> cue.cornerId == null || k.cornerId == cue.cornerId }
+            val exact = cue.cornerId != null && revision != null && revision == cue.identityRevision
+            return byOverlap(candidates, end, seconds, exact)
+        }
+
+        private fun byOverlap(
+            candidates: List<Pair<CornerTakeaway, TakeawayPass>>,
+            end: Double,
+            seconds: Double,
+            exact: Boolean,
+        ): Pair<CornerTakeaway, TakeawayPass>? {
+            val ranked = candidates.mapNotNull { candidate ->
+                val overlap = coverage(candidate.second, end, seconds)
+                if (overlap > 0) candidate to overlap else null
+            }.sortedByDescending { it.second }
+            val best = ranked.firstOrNull()
+            val runnerUp = ranked.getOrNull(1)?.second ?: 0.0
+            return best?.takeIf { (candidate, overlap) ->
+                val clear = runnerUp < overlap * MaxRunnerUpShare
+                val enough = overlap >= candidate.second.seconds * MinPassShare
+                val window = exact || overlap >= seconds * MinWindowShare
+                clear && enough && window
+            }?.first
+        }
+
+        /** Require coverage in both directions. A broad cue window can span two short turns. */
+        private fun coverage(pass: TakeawayPass, end: Double, seconds: Double): Double {
+            val a = pass.entryTime
+            val b = pass.exitTime
+            if (a == null || b == null || b <= a) return 0.0
+            return min(b, end) - max(a, end - seconds)
         }
     }
 }

@@ -1434,6 +1434,7 @@ class CueEngine(
                 0, now, lap, CueKind.Corner, phrases.corner(corner, advice, also), corner.number, advice, usual, target,
                 turn = corner.label, turnName = corner.name, cornerId = corner.cornerId, confidence = confidence,
                 doubts = doubts, also = also, source = source.takeIf { it != TargetSource.Own },
+                identityRevision = identity?.number.takeIf { corner.cornerId != null },
             )
         }
     }
@@ -1457,6 +1458,7 @@ class CueEngine(
         return Cue(
             0, now, lap, CueKind.Corner, phrases.corner(corner, advice), corner.number, advice, last,
             turn = corner.label, turnName = corner.name, cornerId = corner.cornerId,
+            identityRevision = identity?.number.takeIf { corner.cornerId != null },
         )
     }
 

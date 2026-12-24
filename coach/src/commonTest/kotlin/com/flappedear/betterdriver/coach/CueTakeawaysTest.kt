@@ -4,9 +4,11 @@ import com.flappedear.betterdriver.analysis.corners.CornerPass
 import com.flappedear.betterdriver.analysis.takeaways.DriveTakeaways
 import com.flappedear.betterdriver.analysis.takeaways.cornerTakeaway
 import com.flappedear.betterdriver.recorder.RecorderEvent
+import com.flappedear.betterdriver.recorder.Confidence
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import com.flappedear.betterdriver.coach.CornerPass as CoachPass
 
 // FBBD-531: cues of Arek's drive of 2026-12-02 (Hungaroring, F4), from its coach log, laid over the
 // track's corners by when they were driven, not by the number said (FBBD-527).
@@ -23,6 +25,86 @@ class CueTakeawaysTest {
         minimumSpeed = 100.0,
         speedUnit = "km/h",
     )
+
+    private val before = CoachPass(2, 4, 480.0, 560.0, 152.0, 86.4, 8_800_000, pickupAt = 584.0, apexRpm = 4800.0)
+    private val after = before.copy(lap = 5, timeMicros = 9_000_000L, pickupAt = 573.0, apexRpm = 6960.0)
+
+    private fun events(advice: Advice, pass: CoachPass = after): List<RecorderEvent> {
+        val cue = Cue(
+            5, 120_000_000L, 5, CueKind.Corner, "Test", 2, advice, before, language = CoachLanguage.Polish,
+        )
+        val result = CueResult(
+            133_000_000L, cue, pass, false,
+            before.timeMicros - pass.timeMicros, Confidence.HIGH,
+        )
+        return listOf(
+            RecorderEvent(cue.tMicros, CoachEvents.CUE, CoachEvents.cueText(cue)),
+            RecorderEvent(result.tMicros, CoachEvents.RESULT, CoachEvents.resultText(result)),
+        )
+    }
+
+    private fun placed(vararg starts: Pair<String, Double>): List<String> {
+        val drive = DriveTakeaways(starts.map { (id, t) ->
+            checkNotNull(cornerTakeaway(id, id, listOf(pass(4, t, t + 2.0))))
+        })
+        return CoachedTakeaways.of(drive, events(Advice.BrakeToThrottle()), 0L)
+            .corners.filter { it.cues.isNotEmpty() }.map { it.corner.name }
+    }
+
+    @Test
+    fun oneMillisecondOfOverlapDoesNotIdentifyACorner() {
+        val match = placed("c19" to 132.999)
+        check(match.isEmpty()) { "1 ms / 9 s -> $match" }
+    }
+
+    @Test
+    fun equalOverlapsAreIndependentOfListOrder() {
+        val first = placed("c19" to 125.0, "c21" to 129.0)
+        val second = placed("c21" to 129.0, "c19" to 125.0)
+        check(first == second) { "$first / $second" }
+    }
+
+    private fun corner(id: String, lap: Int, entry: Double, exit: Double) =
+        checkNotNull(cornerTakeaway(id, id, listOf(pass(lap, entry, exit))))
+
+    @Test
+    fun fallbackRejectsSliversTiesNearTiesAndAdjacentLaps() {
+        val log = events(Advice.BrakeToThrottle())
+        val best = corner("a", 5, 124.0, 129.0)
+        fun checkUnplaced(drive: DriveTakeaways) {
+            assertEquals(1, CoachedTakeaways.of(drive, log, 0).unplaced)
+            assertEquals(1, CoachedTakeaways.of(DriveTakeaways(drive.corners.reversed()), log, 0).unplaced)
+        }
+        checkUnplaced(DriveTakeaways(listOf(corner("a", 5, 132.999, 135.0))))
+        checkUnplaced(DriveTakeaways(listOf(best, corner("b", 5, 128.0, 133.0))))
+        checkUnplaced(DriveTakeaways(listOf(best, corner("b", 5, 128.1, 133.0))))
+        checkUnplaced(DriveTakeaways(listOf(corner("a", 4, 124.0, 133.0))))
+        assertEquals(0, CoachedTakeaways.of(DriveTakeaways(listOf(best)), log, 0).unplaced)
+    }
+
+    @Test
+    fun matchingIdentityAndLapDisambiguateButARevisionConflictRejects() {
+        val log = events(Advice.BrakeToThrottle()).map { e ->
+            if (e.kind == CoachEvents.CUE) {
+                val cue = checkNotNull(CoachEvents.parseCue(e.tMicros, e.text))
+                e.copy(text = CoachEvents.cueText(cue.copy(cornerId = "b", identityRevision = 3)))
+            } else e
+        }
+        val both = listOf(corner("a", 5, 124.0, 132.0), corner("b", 5, 130.0, 133.0))
+        val match = CoachedTakeaways.of(DriveTakeaways(both, 3), log, 0)
+        assertEquals(1, match.corner("b")!!.cues.size)
+        assertEquals(1, CoachedTakeaways.of(DriveTakeaways(both, 4), log, 0).unplaced)
+    }
+
+    @Test
+    fun afterRestartRepeatedCueNumbersUseTheResultPairedWithEachCue() {
+        val first = events(Advice.BrakeToThrottle())
+        val second = first.map { it.copy(tMicros = it.tMicros + 100_000_000L) }
+        val drive = DriveTakeaways(listOf(corner("a", 5, 124.0, 133.0), corner("b", 5, 224.0, 233.0)))
+        val matched = CoachedTakeaways.of(drive, second + first, 0)
+        assertEquals(120_000_000L, matched.corner("a")!!.cues.single().cue.cue.tMicros)
+        assertEquals(220_000_000L, matched.corner("b")!!.cues.single().cue.cue.tMicros)
+    }
 
     private val events = listOf(
         RecorderEvent(
