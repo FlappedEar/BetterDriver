@@ -41,12 +41,13 @@ data class CoachedTakeaways(val drive: DriveTakeaways, val corners: List<Coached
             CueReview.paired(events) { cue, time ->
                 if (cue.cue.kind == CueKind.Corner) results += cue to (time - originMicros) / MicrosPerSecond
             }
-            val passes = drive.corners.flatMap { k -> k.passes.map { k to it } }.groupBy { it.second.lapNumber }
+            // The live counter includes the out-lap and can restart. Locate the analysis lap by
+            // the measured pass interval on the session clock, including corners across the line.
+            val passes = drive.corners.flatMap { k -> k.passes.map { k to it } }
             val placed = mutableMapOf<String, MutableList<CornerCue>>()
             var unplaced = 0
             for ((c, end) in results.sortedBy { it.first.cue.tMicros }) {
-                val lap = checkNotNull(c.result).after.lap
-                val match = match(c, drive.identityRevision, passes[lap].orEmpty(), end)
+                val match = match(c, drive.identityRevision, passes, end)
                 if (match == null) {
                     unplaced++
                 } else {
@@ -66,7 +67,7 @@ data class CoachedTakeaways(val drive: DriveTakeaways, val corners: List<Coached
         private const val MinPassShare = 0.50
         private const val MaxRunnerUpShare = 0.90
 
-        /** Only compare passes on the result lap. A known revision mismatch is not a time fallback. */
+        /** Only the cue and its result share a lap counter. A known revision mismatch is not a time fallback. */
         private fun match(
             reviewed: ReviewedCue,
             revision: Int?,
@@ -79,7 +80,8 @@ data class CoachedTakeaways(val drive: DriveTakeaways, val corners: List<Coached
             val incompatible = cue.identityRevision != null && revision != null && cue.identityRevision != revision
             val differentPass = cue.lap != after.lap || cue.corner != after.corner
             if (incompatible || differentPass || seconds <= 0.0) return null
-            val candidates = passes.filter { (k, _) -> cue.cornerId == null || k.cornerId == cue.cornerId }
+            val id = cue.cornerId
+            val candidates = if (id == null) passes else passes.filter { (k, _) -> k.cornerId == id }
             val exact = cue.cornerId != null && revision != null && revision == cue.identityRevision
             return byOverlap(candidates, end, seconds, exact)
         }

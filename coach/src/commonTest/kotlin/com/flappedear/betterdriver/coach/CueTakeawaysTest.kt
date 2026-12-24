@@ -78,8 +78,20 @@ class CueTakeawaysTest {
         checkUnplaced(DriveTakeaways(listOf(corner("a", 5, 132.999, 135.0))))
         checkUnplaced(DriveTakeaways(listOf(best, corner("b", 5, 128.0, 133.0))))
         checkUnplaced(DriveTakeaways(listOf(best, corner("b", 5, 128.1, 133.0))))
-        checkUnplaced(DriveTakeaways(listOf(corner("a", 4, 124.0, 133.0))))
+        checkUnplaced(DriveTakeaways(listOf(corner("a", 4, 119.0, 124.1))))
+        checkUnplaced(DriveTakeaways(listOf(corner("a", 4, 124.0, 128.5), corner("b", 5, 128.5, 133.0))))
         assertEquals(0, CoachedTakeaways.of(DriveTakeaways(listOf(best)), log, 0).unplaced)
+    }
+
+    @Test
+    fun liveLapIncludesOutLapButAnalysisStartsAtTheFirstFullLap() {
+        val passes = listOf(pass(3, 24.0, 33.0), pass(4, 124.0, 133.0), pass(5, 224.0, 233.0))
+        val drive = DriveTakeaways(listOf(checkNotNull(cornerTakeaway("a", "A", passes))))
+        val match = CoachedTakeaways.of(drive, events(Advice.BrakeToThrottle()), 0)
+        val cue = match.corner("a")!!.cues.single()
+        assertEquals(5, cue.cue.cue.lap)
+        assertEquals(4, cue.after.lapNumber)
+        assertEquals(3, cue.before?.lapNumber)
     }
 
     @Test
@@ -100,7 +112,8 @@ class CueTakeawaysTest {
     fun afterRestartRepeatedCueNumbersUseTheResultPairedWithEachCue() {
         val first = events(Advice.BrakeToThrottle())
         val second = first.map { it.copy(tMicros = it.tMicros + 100_000_000L) }
-        val drive = DriveTakeaways(listOf(corner("a", 5, 124.0, 133.0), corner("b", 5, 224.0, 233.0)))
+        // The live counter restarted, the analysis kept counting.
+        val drive = DriveTakeaways(listOf(corner("a", 5, 124.0, 133.0), corner("b", 6, 224.0, 233.0)))
         val matched = CoachedTakeaways.of(drive, second + first, 0)
         assertEquals(120_000_000L, matched.corner("a")!!.cues.single().cue.cue.tMicros)
         assertEquals(220_000_000L, matched.corner("b")!!.cues.single().cue.cue.tMicros)
