@@ -1,10 +1,12 @@
 package com.flappedear.betterdriver.analysis.line
 
 import com.flappedear.betterdriver.timing.geo.Xy
+import com.flappedear.betterdriver.timing.steering.SteerAdvice
 import com.flappedear.betterdriver.timing.steering.SteerSample
 import com.flappedear.betterdriver.timing.steering.SteeringModel
 import com.flappedear.betterdriver.timing.steering.SteeringPass
 import com.flappedear.betterdriver.timing.steering.bends
+import com.flappedear.betterdriver.timing.steering.steeringAdvice
 import com.flappedear.betterdriver.timing.steering.steeringPass
 import kotlin.math.roundToLong
 
@@ -46,6 +48,9 @@ internal fun steeringOf(
     val apex = apexMeters?.let { if (it < start && length > 0) it + length else it }
     return steeringPass(samples, turnsLeft, model, apex)
 }
+
+internal fun wheelAdvice(wheel: SteeringPass?, aim: SteeringPass?, tighterBy: Double?): List<SteerAdvice> =
+    if (wheel != null && aim != null) steeringAdvice(wheel, aim, tighterBy) else emptyList()
 
 /** The car's steering angle comes at about 50 Hz; a longer gap than this is the adapter losing it (FBBD-321). */
 const val MaxSteeringGapSeconds = 0.5

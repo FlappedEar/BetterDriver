@@ -39,7 +39,6 @@ import com.flappedear.betterdriver.timing.gear.fitGearbox
 import com.flappedear.betterdriver.timing.steering.MotionFrame
 import com.flappedear.betterdriver.timing.steering.SteerAdvice
 import com.flappedear.betterdriver.timing.steering.SteeringPass
-import com.flappedear.betterdriver.timing.steering.steeringAdvice
 import com.flappedear.betterdriver.timing.steering.wheelInDegrees
 import com.flappedear.betterdriver.timing.steering.withUnwindObservation
 import kotlin.math.abs
@@ -465,9 +464,6 @@ internal class LineReader(
         if (l == null || r == null) null else RoadBand(p, left, right, l, r)
     }
 }
-
-private fun wheelAdvice(wheel: SteeringPass?, aim: SteeringPass?, tighterBy: Double?): List<SteerAdvice> =
-    if (wheel != null && aim != null) steeringAdvice(wheel, aim, tighterBy) else emptyList()
 
 /** What [target] does differently from [reference] in a corner, beyond [thresholds]. */
 fun advise(

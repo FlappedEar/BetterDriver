@@ -1,4 +1,4 @@
-name: FBBD-571 final observations
+name: FBBD-571 verification
 on:
   push:
     branches: [codex/fbbd-571-corner-dynamics]
@@ -51,6 +51,7 @@ jobs:
               raise SystemExit("Missing or incomplete suites: " + str(sorted(expected - found)))
           PY
       - name: Linux build with Android and detekt
+        if: success() || failure()
         run: ./gradlew build detekt --continue --console=plain
       - name: Summarise all Linux test reports
         if: success() || failure()
