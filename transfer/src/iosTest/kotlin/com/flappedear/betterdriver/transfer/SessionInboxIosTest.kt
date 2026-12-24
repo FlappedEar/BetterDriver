@@ -2,6 +2,7 @@
 
 package com.flappedear.betterdriver.transfer
 
+import com.flappedear.betterdriver.io.CoreFiles
 import com.flappedear.betterdriver.io.writeProperties
 import com.flappedear.betterdriver.recorder.SessionInfo
 import com.flappedear.betterdriver.recorder.store.SessionFileNames
@@ -27,6 +28,7 @@ import platform.posix.flock
 import platform.posix.open
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -90,6 +92,75 @@ class SessionInboxIosTest {
         assertTrue(fm.fileExistsAtPath("$root/sessions/$id/${SessionFileNames.META}"))
         assertEquals(emptyList(), fm.contentsOfDirectoryAtPath("$root/staging", null).orEmpty())
     }
+
+    @Test
+    fun failedTrackRenameKeepsTheOldSessionAndVideoAcrossRestart() {
+        inbox.accept(inbox.receive(write(bundle(car = "old", video = 4000))), replace = false)
+        val meta = "$root/sessions/$id/" + SessionFileNames.META
+        val video = "$root/sessions/$id/video/phone_0001.mp4"
+        val original = CoreFiles.readBytes(meta)
+        val before = CoreFiles.readBytes("$root/tracks/jastrzab.track.json")
+        // A directory at the new track's destination rejects the final rename, even as root.
+        val incoming = track.copy(id = "blocked")
+        val dir = "$root/tracks/blocked.track.json"
+        assertTrue(CoreFiles.mkdirs(dir))
+        val received = inbox.receive(write(bundle(car = "new", video = 12, track = incoming)))
+        assertFailsWith<ImportFileException> { inbox.accept(received, replace = true, replaceTrack = true) }
+        fun checkPrevious() {
+            assertContentEquals(original, CoreFiles.readBytes(meta))
+            assertContentEquals(ByteArray(4000) { it.toByte() }, CoreFiles.readBytes(video))
+            assertContentEquals(before, CoreFiles.readBytes("$root/tracks/jastrzab.track.json"))
+            assertTrue(CoreFiles.isDirectory(dir))
+            assertEquals(emptyList(), CoreFiles.list("$root/staging"))
+        }
+        checkPrevious()
+        restart()
+        checkPrevious()
+    }
+
+    @Test
+    fun firstImportWithAnUnwritableTrackDoesNotPublishASession() {
+        assertTrue(CoreFiles.mkdirs("$root/tracks/jastrzab.track.json"))
+        val received = inbox.receive(write(bundle()))
+        assertFailsWith<ImportFileException> { inbox.accept(received, replace = false) }
+        assertFalse(CoreFiles.exists("$root/sessions/$id"))
+        restart()
+        assertFalse(CoreFiles.exists("$root/sessions/$id"))
+        assertEquals(emptyList(), CoreFiles.list("$root/staging"))
+    }
+
+    @Test
+    fun restartRollsBackBeforeTrackCommitButKeepsACommittedReplacement() {
+        inbox.accept(inbox.receive(write(bundle(video = 4000))), replace = false)
+        val dir = "$root/staging/install-$id"
+        val target = "$root/sessions/$id"
+        val video = "$target/video/phone_0001.mp4"
+        val trackFile = "$root/tracks/jastrzab.track.json"
+        val originalTrack = CoreFiles.readText(trackFile)
+        val changed = TrackJson.encode(track.copy(name = "New"))
+        fun killedAfterSessionRename() {
+            assertTrue(CoreFiles.mkdirs(dir))
+            CoreFiles.writeTextAtomically("$dir/track", changed)
+            assertTrue(CoreFiles.move(target, "$dir/previous"))
+            val received = inbox.receive(write(bundle(video = 12)))
+            assertTrue(CoreFiles.move(received.sessionDir, target))
+        }
+        killedAfterSessionRename()
+        assertTrue(restart())
+        assertFalse(restart())
+        assertContentEquals(ByteArray(4000) { it.toByte() }, CoreFiles.readBytes(video))
+        assertEquals(originalTrack, CoreFiles.readText(trackFile))
+        assertEquals(emptyList(), CoreFiles.list("$root/staging"))
+
+        killedAfterSessionRename()
+        assertTrue(CoreFiles.move("$dir/track", trackFile))
+        assertFalse(restart())
+        assertContentEquals(ByteArray(12) { it.toByte() }, CoreFiles.readBytes(video))
+        assertEquals(changed, CoreFiles.readText(trackFile))
+        assertEquals(emptyList(), CoreFiles.list("$root/staging"))
+    }
+
+    private fun restart() = SessionInbox("$root/sessions", "$root/staging", "$root/tracks").clearStaging()
 
     @Test
     fun aDamagedBundleLeavesNothingBehind() {
