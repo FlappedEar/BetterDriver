@@ -95,24 +95,32 @@ private fun shiftPhrase(s: MetricShift): String {
         } else {
             "the exit speed stayed the same"
         }
-        // Not judged in the coaching history (FBBD-540): said by name only.
-        else -> "the ${OtherNames.getValue(s.metric)} ${if (s.moved) "changed" else "stayed the same"}"
+        else -> if (s.moved) "${s.label()} was $amount${s.directionWord}" else "${s.label()} stayed the same"
     }
 }
 
 /** Where a change that came with an improvement stands now, against before the focus. */
 private fun nowPhrase(s: MetricShift): String {
     val amount = if (s.precise) amount(s) else ""
-    val more = s.delta > 0
-    return when (s.metric) {
-        FocusMetric.BrakingPoint -> "the braking point ${amount}${if (more) "later" else "earlier"}"
-        FocusMetric.MinimumSpeed -> "the minimum speed ${amount}${if (more) "higher" else "lower"}"
-        FocusMetric.ExitSpeed -> "the exit speed ${amount}${if (more) "higher" else "lower"}"
-        else -> "the ${OtherNames.getValue(s.metric)} ${if (more) "higher" else "lower"}"
-    }
+    return "${s.label()} $amount${s.directionWord}"
 }
 
-/** The names of the change kinds, for those the coaching history does not judge (FBBD-540). */
+private val MetricShift.directionWord: String get() = when (metric) {
+    FocusMetric.BrakingPoint, FocusMetric.BrakeRelease, FocusMetric.ThrottlePickup ->
+        if (delta > 0) "later" else "earlier"
+    FocusMetric.Coasting -> if (delta > 0) "longer" else "shorter"
+    else -> if (delta > 0) "higher" else "lower"
+}
+
+private fun MetricShift.label(): String {
+    val estimated = if (provenance.isNotEmpty() && provenance != "measured" && metric != FocusMetric.BrakingPoint) {
+        "estimated "
+    } else {
+        ""
+    }
+    return "the ${estimated}${OtherNames.getValue(metric)}"
+}
+
 private val OtherNames = mapOf(
     FocusMetric.EntrySpeed to "entry speed",
     FocusMetric.BrakeRelease to "brake release point",
@@ -132,8 +140,14 @@ private fun timePhrase(gain: Double, precise: Boolean): String = when {
     else -> "the median corner time stayed the same"
 }
 
-/** "8 m ", "4 km/h ": the size of the change, rounded to a whole number, one at least. */
-private fun amount(s: MetricShift): String = "${max(1, abs(s.delta).roundToInt())} ${s.unit.trim()} "
+/** Preserve sub-second, sub-g and fractional pressure changes. */
+private fun amount(s: MetricShift): String {
+    val value = when (s.metric) {
+        FocusMetric.Coasting, FocusMetric.PeakDeceleration, FocusMetric.BrakePressure -> fixed(abs(s.delta), 2)
+        else -> max(1, abs(s.delta).roundToInt()).toString()
+    }
+    return "$value ${s.unit.trim()} "
+}
 
 private fun seconds(value: Double) = "${fixed(abs(value), 2)} s"
 

@@ -58,7 +58,7 @@ class CoachingHistoryStore(private val dir: String) {
         if (!CoreFiles.isFile(f)) return null
         return try {
             json.decodeFromString(SessionCoachingRecord.serializer(), CoreFiles.readText(f))
-                .takeIf { it.format == SessionCoachingRecord.Format && it.version == SessionCoachingRecord.Version }
+                .takeIf { it.format == SessionCoachingRecord.Format && it.version in 1..SessionCoachingRecord.Version }
         } catch (_: SerializationException) {
             null
         } catch (_: IllegalArgumentException) {
