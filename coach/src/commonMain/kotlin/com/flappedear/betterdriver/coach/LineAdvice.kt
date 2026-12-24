@@ -152,20 +152,17 @@ fun cornerAdvice(
     val steer = steerChange(pass, target, corner)
     val slid = SteerAdvice.Less in steer
     val smoother = Advice.Steer(SteerAdvice.Smoother).takeIf { SteerAdvice.Smoother in steer }
+    if (pass.stabilityHold || target.stabilityHold) return listOfNotNull(smoother?.takeIf(keep))
     val entry = (if (slid) Advice.Steer(SteerAdvice.Less) else advise(pass, target, corner))?.takeIf(keep)
     val apex = when {
         slid -> smoother
         SteerAdvice.More in steer -> Advice.Steer(SteerAdvice.More)
         else -> lineChange(pass, target, corner)?.let { Advice.Line(it, turn = corner.turn) } ?: smoother
     }?.takeIf(keep)
-    val exit = if (SteerAdvice.Oversteer in steer) {
-        listOf(Advice.Steer(SteerAdvice.Oversteer))
-    } else {
-        listOfNotNull(
-            steer.firstOrNull { it is SteerAdvice.OpenEarlier }?.let { Advice.Steer(it) },
-            pickupChange(pass, target)?.let { Advice.Throttle(it, afterApex = pickupAfterApex(target)) },
-        )
-    }.filter(keep)
+    val exit = listOfNotNull(
+        steer.firstOrNull { it is SteerAdvice.OpenEarlier }?.let { Advice.Steer(it) },
+        pickupChange(pass, target)?.let { Advice.Throttle(it, afterApex = pickupAfterApex(target)) },
+    ).filter(keep)
     val gear = gearChange(pass, plannedGear, gearbox)?.let { Advice.Gear(it) }?.takeIf(keep)
     val all = listOfNotNull(entry, gear, apex) + exit
     val a = pass.apexMicros

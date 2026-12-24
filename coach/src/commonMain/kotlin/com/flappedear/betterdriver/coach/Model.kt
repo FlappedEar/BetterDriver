@@ -133,7 +133,9 @@ data class CornerPass(
     val apexRpm: Double? = null,
     /** As an aim, the gear the line plan asks for at the slowest point (FBBD-326); null for none. */
     val plannedGear: Int? = null,
-)
+) {
+    val stabilityHold: Boolean get() = steering?.stabilityHold == true
+}
 
 /** How much the coach says (FBBD-27). */
 enum class Verbosity {

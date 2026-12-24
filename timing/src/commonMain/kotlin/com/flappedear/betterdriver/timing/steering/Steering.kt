@@ -21,7 +21,7 @@ import kotlin.math.roundToInt
 // - open the wheel earlier: the target left full lock sooner after the apex, which is what lets the
 //   throttle go on earlier;
 // - corrections: lock added again after it was eased, a corner taken in pieces;
-// - countersteer before the wheel opens: the rear stepped out (oversteer).
+// - sustained opposite lock, including the exit, is an observation of the driver's hands.
 
 /** The gen-1 FR-S / 86 / BRZ steering ratio, 13:1 (https://motormavens.com, FR-S road test specs). */
 const val FrsSteeringRatio = 13.0
@@ -44,7 +44,7 @@ const val OpenShare = 0.5
 /** Lock eased by this much and then added again by this much is a correction. */
 const val CorrectionDeg = 8.0
 
-/** Wheel this far out of the corner before it opens is countersteer. */
+/** Minimum sustained opposite wheel angle for a countersteer observation. */
 const val CountersteerDeg = 5.0
 
 /**
@@ -75,7 +75,13 @@ const val BendHalfMeters = 5.0
  * One reading through a corner: [along] metres, the wheel in degrees (positive left), the path's
  * bend in 1/m (positive left).
  */
-data class SteerSample(val along: Double, val wheelDeg: Double, val bendPerMeter: Double? = null)
+data class SteerSample(
+    val along: Double,
+    val wheelDeg: Double,
+    val bendPerMeter: Double? = null,
+    val tMicros: Long? = null,
+    val wheelMicros: Long? = tMicros,
+)
 
 /** How the hands drove one pass; distances are metres along, as its samples were. */
 @Serializable
@@ -89,13 +95,16 @@ data class SteeringPass(
     val unwindAt: Double?,
     /** Times lock was added again by [CorrectionDeg] after being eased by as much, from turn-in to the unwind. */
     val corrections: Int,
-    /** The wheel went [CountersteerDeg] out of the corner between turn-in and the unwind. */
+    /** Sustained opposite lock during this turn, including after the unwind. No slip inference. */
     val countersteer: Boolean,
     /** Mean extra wheel near full lock in degrees, null without verified geometry or bends. */
     val pushDeg: Double?,
     /** Null for old passes and when no reliable calibration was available. */
     val model: SteeringModel? = null,
-)
+) {
+    /** Suppress escalation even when the cause of the movement is unknown. */
+    val stabilityHold: Boolean get() = countersteer || corrections >= ExtraCorrections
+}
 
 /**
  * The wheel in degrees needed to follow a bend of [bendPerMeter] slowly. The defaults describe
@@ -117,7 +126,7 @@ fun steeringPass(
 ): SteeringPass? {
     if (samples.size < MinSamples) return null
     val side = if (left) 1.0 else -1.0
-    val w = DoubleArray(samples.size) { samples[it].wheelDeg * side }
+    val w = cleanWheel(samples, side)
     var peak = 0
     for (i in w.indices) if (w[i] > w[peak]) peak = i
     val top = w[peak]
@@ -149,7 +158,7 @@ fun steeringPass(
             }
         }
     }
-    val countersteer = (turnIn..end).any { w[it] <= -CountersteerDeg }
+    val countersteer = oppositeLock(samples, side, turnIn).isNotEmpty()
     val geometry = model?.takeIf { it.reliable }
     val push = geometry?.let { car ->
         (turnIn..end).filter { w[it] >= top * FullLockShare }.mapNotNull { i ->
@@ -215,8 +224,12 @@ fun steeringAdvice(pass: SteeringPass, target: SteeringPass, tighterMeters: Doub
     } else {
         null
     }
-    val oversteer = SteerAdvice.Oversteer.takeIf { pass.countersteer && !target.countersteer }
-    return listOfNotNull(wheel, smoother, open, oversteer)
+    // Oversteer remains a readable legacy cue code. Opposite lock alone cannot name a cause.
+    return when {
+        pass.countersteer || target.stabilityHold -> emptyList()
+        pass.stabilityHold -> listOfNotNull(smoother)
+        else -> listOfNotNull(wheel, smoother, open)
+    }
 }
 
 /**

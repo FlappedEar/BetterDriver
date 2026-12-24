@@ -23,8 +23,7 @@ fun speedCause(
 ): Advice? {
     if (pass.timeMicros - target.timeMicros < MinLossMicros) return null
     val steer = steerChange(pass, target, corner)
-    // The rear stepped out: "gentler throttle" stays, never "throttle earlier" in its place (as in cornerAdvice).
-    if (SteerAdvice.Oversteer in steer) return Advice.Steer(SteerAdvice.Oversteer).takeIf(keep)
+    if (pass.stabilityHold || target.stabilityHold) return null
     val gear = gearChange(pass, plannedGear, gearbox) ?: targetGear(pass, target, gearbox)
     val pickup = pickupChange(pass, target)?.takeIf { it > 0 }
     val open = steer.firstOrNull { it is SteerAdvice.OpenEarlier }

@@ -24,7 +24,7 @@ class PlanSteeringTest {
     lateinit var tmp: File
 
     private fun plan(model: SteeringModel?): LinePlan {
-        val wheel = SteeringPass(70.1, 50.0, 10.0, 60.0, 2, false, 12.0, model)
+        val wheel = SteeringPass(70.1, 50.0, 10.0, 60.0, 1, false, 12.0, model)
         val before = PlanPass("s1", "", 4, 100.0, 7.98, steering = wheel)
         val target = before.copy(lapNumber = 3, seconds = 7.48, steering = wheel.copy(pushDeg = -6.8))
         val corner = PlanCorner(

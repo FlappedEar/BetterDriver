@@ -35,9 +35,13 @@ internal fun steeringOf(
     val driven = DoubleArray(xy.size)
     for (i in 1 until xy.size) driven[i] = driven[i - 1] + (xy[i] - xy[i - 1]).length()
     val bends = bends(xy, driven)
-    val samples = points.indices.map { SteerSample(start + along[it], points[it].steerDeg!!, bends[it]) }
+    val samples = points.mapIndexed { i, p ->
+        SteerSample(start + along[i], p.steerDeg!!, bends[i], p.time?.let { (it * LineTimeUs).toLong() })
+    }
     return steeringPass(samples, turnsLeft, model)
 }
 
 /** The car's steering angle comes at about 50 Hz; a longer gap than this is the adapter losing it (FBBD-321). */
 const val MaxSteeringGapSeconds = 0.5
+
+private const val LineTimeUs = 1_000_000.0

@@ -443,6 +443,7 @@ fun advise(
     } else {
         null
     }
+    if (reference.steering?.stabilityHold == true || target.steering?.stabilityHold == true) return CornerAdvice()
     val tighterBy = if (reference.apexOffsetMeters != null && target.apexOffsetMeters != null) {
         (target.apexOffsetMeters - reference.apexOffsetMeters) * if (turnsLeft) 1.0 else -1.0
     } else {

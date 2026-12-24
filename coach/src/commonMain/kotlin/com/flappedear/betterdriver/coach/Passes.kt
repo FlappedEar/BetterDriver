@@ -318,7 +318,9 @@ class PassMeter(
         val along = DoubleArray(points.size)
         for (i in 1 until points.size) along[i] = along[i - 1] + (points[i] - points[i - 1]).length()
         val bends = bends(points, along)
-        val samples = read.indices.map { SteerSample(read[it].along, read[it].reading.steerDeg!!, bends[it]) }
+        val samples = read.mapIndexed { i, sample ->
+            SteerSample(sample.along, sample.reading.steerDeg!!, bends[i], sample.tMicros)
+        }
         val model = read.first().reading.steeringModel?.takeIf { m -> read.all { it.reading.steeringModel == m } }
         return steeringPass(samples, corner.turn == Turn.Left, model)
     }

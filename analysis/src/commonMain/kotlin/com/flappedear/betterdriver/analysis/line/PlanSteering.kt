@@ -11,10 +11,13 @@ internal fun LinePlan.withVerifiedSteering(): LinePlan = copy(corners = corners.
 
 private fun PlanCorner.withVerifiedSteering(): PlanCorner {
     val comparable = target.steering?.let { reference.steering?.pushDifference(it) } != null
-    val safeAdvice = if (comparable || SteerAdvice.Less !in advice.steering) {
-        advice
+    val hold = reference.steering?.stabilityHold == true || target.steering?.stabilityHold == true
+    val safeAdvice = if (hold) {
+        PlanAdvice(steering = advice.steering.filter { it == SteerAdvice.Smoother })
     } else {
-        advice.copy(steering = advice.steering.filterNot { it == SteerAdvice.Less })
+        advice.copy(steering = advice.steering.filterNot {
+            it == SteerAdvice.Oversteer || (!comparable && it == SteerAdvice.Less)
+        })
     }
     return copy(
         reference = reference.withVerifiedSteering(),
@@ -22,6 +25,8 @@ private fun PlanCorner.withVerifiedSteering(): PlanCorner {
         confirming = confirming?.withVerifiedSteering(),
         typical = typical?.withVerifiedSteering(),
         advice = safeAdvice,
+        brakeRoom = brakeRoom.takeUnless { hold },
+        gear = gear.takeUnless { hold },
     )
 }
 

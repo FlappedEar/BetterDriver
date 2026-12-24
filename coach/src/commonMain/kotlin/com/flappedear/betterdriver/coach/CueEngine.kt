@@ -1366,6 +1366,7 @@ class CueEngine(
         // The last lap's pass, or when the last lap was cooled down there, the lap before's at race pace.
         val last = lastAtPace(b, i, lap)
         val target = b.confirmed(i)?.takeIf { it !== last }
+        if (last?.stabilityHold == true || target?.stabilityHold == true) return null
         exercise?.advice?.let { return exerciseCue(b, corner, now, lap, last, it) }
         if (last == null || target == null || !mayCue(b, corner, lap)) return null
         val held = mutableListOf<CueSkip>()
@@ -1477,7 +1478,7 @@ class CueEngine(
  * in metres before the corner's start ([brakeAnchor]; none without a start), or the apex speed to reach.
  */
 fun advise(pass: CornerPass, target: CornerPass, corner: Corner? = null): Advice? {
-    if (pass.timeMicros - target.timeMicros < MinLossMicros) return null
+    if (pass.stabilityHold || target.stabilityHold || pass.timeMicros - target.timeMicros < MinLossMicros) return null
     // A corner taken on a lift (FBBD-307) has no braking to move.
     val brake = if (corner?.braked == false) 0.0 else pass.brakeAt - target.brakeAt // Negative: braked earlier.
     val speed = pass.minKmh - target.minKmh

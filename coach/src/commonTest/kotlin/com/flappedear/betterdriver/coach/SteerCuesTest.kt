@@ -106,11 +106,12 @@ class SteerCuesTest {
         val exit = cornerAdvice(late, target, left)
         assertEquals(SteerAdvice.OpenEarlier(10), steer(exit[0]))
         assertIs<Advice.Throttle>(exit[1])
-        // The rear stepped out: the whole exit is "gentler throttle", not "throttle earlier".
-        val caught = pass(steering = wheel(countersteer = true), pickup = 175.0)
-        assertEquals(listOf<SteerAdvice>(SteerAdvice.Oversteer), cornerAdvice(caught, target, left).map(::steer))
-        // On a short straight an apex speed cue says the same, never "throttle earlier" (FBBD-502).
-        assertEquals(Advice.Steer(SteerAdvice.Oversteer), speedCause(caught, target, left))
+        // Opposite lock cannot establish a throttle cause, even in a shortened speed cue.
+        val caught = pass(steering = wheel(countersteer = true), pickup = 175.0, min = 58.0)
+        assertTrue(cornerAdvice(caught, target, left).isEmpty())
+        assertNull(speedCause(caught, target, left))
+        assertNull(advise(caught.copy(brakeAt = 60.0), target, left))
+        assertTrue(recentAdvice(late, caught, target, left).isEmpty())
         assertEquals(exit[1], speedCause(late, target, left))
         // A corner in pieces is said when nothing else is at the apex.
         val sawing = pass(steering = wheel(corrections = 2))
