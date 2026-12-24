@@ -2,6 +2,9 @@ package com.flappedear.betterdriver.coach
 
 import com.flappedear.betterdriver.analysis.coaching.CoachedExercise
 import com.flappedear.betterdriver.analysis.learning.SessionLearning
+import com.flappedear.betterdriver.analysis.learning.medianMicros
+import com.flappedear.betterdriver.analysis.learning.microsOf
+import com.flappedear.betterdriver.analysis.learning.secondsOf
 import com.flappedear.betterdriver.format.fixed
 import kotlinx.serialization.Serializable
 import kotlin.math.max
@@ -101,8 +104,9 @@ fun exerciseOutcome(
     if (passes.size < t.minPasses) return notEnough(ResultTooFewPasses, passes.size, laps)
     val before = requireNotNull(exercise.baseline.medianSeconds) { "a gap exercise without its median" }
     val aim = exercise.baseline.targetSeconds ?: before
-    val now = median(passes.map { it.gapSeconds })
-    val done = before - now >= max(t.minDropSeconds, (before - aim) / 2)
+    val nowMicros = medianMicros(passes.map { it.gapMicros })
+    val now = secondsOf(nowMicros)
+    val done = shortened(microsOf(before), nowMicros, microsOf(aim), t)
     val gap = "${exercise.where}: ${fixed(now, 1)} s off both pedals " +
         "(before: ${fixed(before, 1)} s, aim ${fixed(aim, 1)} s)."
     if (!done) {
@@ -136,6 +140,13 @@ fun exerciseOutcome(
         text = gap + " " + sectionText(delta, downstreamDelta, t),
     )
 }
+
+/**
+ * Whether the gap fell from [before] to [now] by half the way to [aim], and by [ResultThresholds.minDropSeconds]
+ * at least. Whole microseconds, both sides doubled, so that exactly half the way counts (FBBD-556).
+ */
+private fun shortened(before: Long, now: Long, aim: Long, t: ResultThresholds): Boolean =
+    2 * (before - now) >= max(2 * microsOf(t.minDropSeconds), before - aim)
 
 /** The section's time in words, with no claim of cause. */
 private fun sectionText(delta: Double, downstream: Double?, t: ResultThresholds): String {

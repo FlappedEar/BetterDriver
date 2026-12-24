@@ -6,6 +6,8 @@ import com.flappedear.betterdriver.analysis.learning.CornerGap
 import com.flappedear.betterdriver.analysis.learning.GapPass
 import com.flappedear.betterdriver.analysis.learning.GapThresholds
 import com.flappedear.betterdriver.analysis.learning.brakeToThrottleGaps
+import com.flappedear.betterdriver.analysis.learning.microsOf
+import com.flappedear.betterdriver.analysis.learning.secondsOf
 import com.flappedear.betterdriver.analysis.recorded.telemetrySessionOf
 import com.flappedear.betterdriver.analysis.review.trackFor
 import com.flappedear.betterdriver.recorder.log.CoreLog
@@ -17,17 +19,20 @@ import kotlin.math.abs
 
 /**
  * The measured time off both pedals (FBBD-556) on the very pass that followed a brake-to-throttle cue:
- * [seconds] from the brake let off to the accelerator pressed again, and [beforeSeconds] on the pass the
+ * [micros] from the brake let off to the accelerator pressed again, and [beforeMicros] on the pass the
  * cue was said from, null when that one was not measured. The live coach cannot tell it, so it is read
  * from the recorded pedals after the session (FBBD-417). One pass's own times, never a session's median.
  */
-data class PedalGap(val seconds: Double, val beforeSeconds: Double? = null) {
+data class PedalGap(val micros: Long, val beforeMicros: Long? = null) {
+    val seconds: Double get() = secondsOf(micros)
+    val beforeSeconds: Double? get() = beforeMicros?.let(::secondsOf)
+
     /**
      * Whether the driver went from the brake to the throttle, as the cue asked: no gap left on this pass,
-     * by the length from which the analysis says a pass has one ([GapThresholds.gapSeconds], a heuristic
-     * FBBD-420 has yet to check). Read on this pass alone; how much shorter it got is in the card's words.
+     * by the very test the analysis counts one by ([GapThresholds.isGap], a heuristic FBBD-420 has yet to
+     * check). Read on this pass alone; how much shorter it got is in the card's words.
      */
-    val move: Move get() = if (seconds < NoGapSeconds) Move.Done else Move.NotDone
+    val move: Move get() = if (Thresholds.isGap(micros)) Move.NotDone else Move.Done
 }
 
 /** Whether this cue asked for brake to throttle and its corner was driven again: only then is there a gap to read. */
@@ -78,11 +83,11 @@ internal fun CueReview.withPedalGaps(analysis: SessionAnalysis, originMicros: Lo
  * Finds the pass a cue's result was measured on among the analysis's own. The two number laps and corners
  * apart (the timer counts the out lap and starts again with the coach; FBBD-450, FBBD-527), so a pass is
  * found by when it was driven, and its corner by the CornerId the cue logged. Anything short of exactly
- * one match gives nothing.
+ * one match gives nothing. All times here are the session clock's whole microseconds.
  */
 private class DrivenPasses(analysis: SessionAnalysis, corners: List<CornerGap>, private val originMicros: Long) {
     /** Lap [lapIndex] through [corner], from [entry] to [exit]. */
-    private class Pass(val corner: CornerGap, val lapIndex: Int, val entry: Double, val exit: Double)
+    private class Pass(val corner: CornerGap, val lapIndex: Int, val entry: Long, val exit: Long)
 
     private val laps = analysis.laps.timedLaps
 
@@ -92,7 +97,7 @@ private class DrivenPasses(analysis: SessionAnalysis, corners: List<CornerGap>, 
             val s = analysis.lapTimes.getOrNull(i)?.sector(c.segmentId)
             val entry = s?.startTime
             val exit = s?.endTime
-            if (entry != null && exit != null && exit > entry) Pass(c, i, entry, exit) else null
+            if (entry != null && exit != null && exit > entry) Pass(c, i, clock(entry), clock(exit)) else null
         }
     }
 
@@ -103,18 +108,18 @@ private class DrivenPasses(analysis: SessionAnalysis, corners: List<CornerGap>, 
         if (after == null || end == null) return null
         // The coach's window over the corner ends when its result is logged.
         val start = end - after.timeMicros
-        val window = seconds(start)..seconds(end)
-        val pass = passOf(c.cue.cornerId, window, after.apexMicros?.let { seconds(start + it) })
-        return pass?.gap { it.releaseTime in window }?.let { PedalGap(it.gapSeconds, gapBefore(c, pass)?.gapSeconds) }
+        val pass = passOf(c.cue.cornerId, start..end, after.apexMicros?.let { start + it })
+        return pass?.gap { originMicros + it.releaseMicros in start..end }
+            ?.let { PedalGap(it.gapMicros, gapBefore(c, pass)?.gapMicros) }
     }
 
     /**
      * The one pass driven in [window]: through corner [id], or for a cue logged without one through the
      * corner the car was in at its slowest point, [apex]. Null with none, or more than one.
      */
-    private fun passOf(id: String?, window: ClosedFloatingPointRange<Double>, apex: Double?): Pass? =
+    private fun passOf(id: String?, window: LongRange, apex: Long?): Pass? =
         passes.filter { p ->
-            val driven = p.entry < window.endInclusive && p.exit > window.start
+            val driven = p.entry < window.last && p.exit > window.first
             driven && if (id != null) p.corner.segmentId == id else apex != null && apex in p.entry..p.exit
         }.singleOrNull()
 
@@ -126,21 +131,21 @@ private class DrivenPasses(analysis: SessionAnalysis, corners: List<CornerGap>, 
         val back = c.cue.before?.let { b -> c.result?.let { it.after.lap - b.lap } }
         val from = back?.takeIf { it > 0 }?.let { after.lapIndex - it }?.takeIf { it >= 0 } ?: return null
         val unbroken = laps.subList(from, after.lapIndex + 1).zipWithNext()
-            .all { (a, b) -> abs(b.startTelemetryTime - a.endTelemetryTime) <= UnbrokenSeconds }
+            .all { (a, b) -> abs(clock(b.startTelemetryTime) - clock(a.endTelemetryTime)) <= UnbrokenMicros }
         val pass = passes.singleOrNull { it.lapIndex == from && it.corner === after.corner }
-        return pass?.takeIf { unbroken }?.gap { it.throttleTime <= seconds(c.cue.tMicros) }
+        return pass?.takeIf { unbroken }?.gap { originMicros + it.throttleMicros <= c.cue.tMicros }
     }
 
     private fun Pass.gap(fits: (GapPass) -> Boolean): GapPass? =
         corner.passes.singleOrNull { it.lapNumber == laps[lapIndex].number }?.takeIf(fits)
 
-    private fun seconds(micros: Long): Double = (micros - originMicros) / MicrosPerSecond
+    /** The analysis's [seconds] on the session clock. */
+    private fun clock(seconds: Double): Long = originMicros + microsOf(seconds)
 }
 
 private const val Tag = "CueReview"
-private const val MicrosPerSecond = 1_000_000.0
 
 /** The next lap starts this close to a lap's end when the drive went on through the line. */
-private const val UnbrokenSeconds = 0.5
+private const val UnbrokenMicros = 500_000L
 
-private val NoGapSeconds = GapThresholds().gapSeconds
+private val Thresholds = GapThresholds()

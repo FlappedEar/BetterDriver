@@ -114,13 +114,21 @@ class LearningExerciseTest {
         assertEquals(6, gap.baseline.usablePasses)
         assertEquals(5, gap.baseline.passesWithGap)
         assertEquals(0.3, gap.baseline.gapSeconds)
-        assertEquals("brake-to-throttle-gap-v1", gap.baseline.algorithm)
+        assertEquals("brake-to-throttle-gap-v2", gap.baseline.algorithm)
         assertEquals(Advice.BrakeToThrottle(), gap.advice)
         val focus = proposals[2]
         assertEquals(ExerciseFocus, focus.kind)
         assertEquals("Your 2 fastest passes braked 8 m later than your other 3.", focus.practise)
         assertEquals("A typical pass closer to your best than 0.25 s.", focus.better)
         assertNull(focus.advice)
+    }
+
+    @Test
+    fun `an aim of three tenths is not rounded up to four`() {
+        val o = observation(0, 1.1).copy(othersMedianSeconds = 0.1 + 0.2)
+        val learning = SessionLearning(BrakeToThrottleGaps(observations = listOf(o)))
+        val gap = exerciseProposals("s1", learning, emptyList(), mapOf("c1" to pick("s1", 0))).single()
+        assertEquals(0.3, gap.baseline.targetSeconds)
     }
 
     @Test

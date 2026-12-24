@@ -146,7 +146,7 @@ class BrakeToThrottleGapTest {
         assertFalse(result.available)
         assertEquals(GapUnavailableNotMeasured, result.unavailableReason)
         assertTrue(result.observations.isEmpty())
-        assertEquals(listOf("gap.off reason=pedalsNotMeasured algorithm=brake-to-throttle-gap-v1"), result.logLines())
+        assertEquals(listOf("gap.off reason=pedalsNotMeasured algorithm=brake-to-throttle-gap-v2"), result.logLines())
     }
 
     @Test

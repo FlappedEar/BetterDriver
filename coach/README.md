@@ -73,6 +73,9 @@ line and returns what to say and when.
   result is logged), at the cue's `corner_id`, or without one at the corner of the apex; the pass before
   is found by counting back unbroken laps. Anything but exactly one match is no data. Under
   `GapThresholds.gapSeconds` (0.3 s, unvalidated, FBBD-420) the pass has no gap and the cue is done.
+  The detector, the exercise's result and the review compare these times in whole microseconds
+  (`PedalMicros.kt`), so 300 ms is a gap wherever in the session it is driven. Pedals unread for over
+  0.3 s between release and throttle, or for as long as decides, give no data; overlapping pedals give 0.
 - **Settled advice** (FBBD-532). When a well-measured pass beats the target by 50 ms and the problem is
   gone, that advice is left out (`SettledAsks`) until a pass differs from the one that settled it the
   way the advice describes, or the target gets quicker than that pass. Only that advice: the rest of

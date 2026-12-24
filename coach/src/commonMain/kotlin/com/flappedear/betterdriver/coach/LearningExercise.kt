@@ -3,9 +3,10 @@ package com.flappedear.betterdriver.coach
 import com.flappedear.betterdriver.analysis.learning.CornerSection
 import com.flappedear.betterdriver.analysis.learning.GapObservation
 import com.flappedear.betterdriver.analysis.learning.SessionLearning
+import com.flappedear.betterdriver.analysis.learning.microsOf
+import com.flappedear.betterdriver.analysis.learning.secondsOf
 import com.flappedear.betterdriver.format.fixed
 import kotlinx.serialization.Serializable
-import kotlin.math.ceil
 import kotlin.math.max
 
 /** The most exercises proposed after a session (FBBD-418). */
@@ -155,7 +156,9 @@ private fun gapExercise(
     val gaps = learning.gaps
     val (section, downstream, laps) = sectionBaseline(learning.section(o.segmentId))
     // Better: as short as at his other corners, never asked below what the detector counts as a gap.
-    val target = ceil(max(o.othersMedianSeconds, gaps.thresholds.gapSeconds) * Tenths) / Tenths
+    // In tenths of a second, rounded up: in whole microseconds, so that 0.3 s stays 0.3 s (FBBD-556).
+    val longest = max(microsOf(o.othersMedianSeconds), gaps.thresholds.gapMicros)
+    val target = secondsOf((longest + TenthMicros - 1) / TenthMicros * TenthMicros)
     return ExerciseProposal(
         id = idOf(sessionId, ExerciseBrakeToThrottle, o.segmentId),
         kind = ExerciseBrakeToThrottle,
@@ -216,4 +219,5 @@ private fun focusExercise(sessionId: String, t: FocusTarget, learning: SessionLe
 
 private fun idOf(sessionId: String, kind: String, segmentId: String) = "$sessionId/$kind/$segmentId"
 
-private const val Tenths = 10.0
+/** A tenth of a second. */
+private const val TenthMicros = 100_000L

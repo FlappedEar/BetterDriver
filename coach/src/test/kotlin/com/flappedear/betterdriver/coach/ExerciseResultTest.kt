@@ -9,6 +9,7 @@ import com.flappedear.betterdriver.analysis.learning.CornerSection
 import com.flappedear.betterdriver.analysis.learning.GapObservation
 import com.flappedear.betterdriver.analysis.learning.GapPass
 import com.flappedear.betterdriver.analysis.learning.SessionLearning
+import com.flappedear.betterdriver.analysis.learning.microsOf
 import com.flappedear.betterdriver.recorder.RecorderEvent
 import java.nio.file.Files
 import kotlin.test.Test
@@ -50,7 +51,7 @@ class ExerciseResultTest {
                 corners = listOf(
                     CornerGap(
                         "c9", "Corner 9",
-                        (1..laps).map { GapPass(it, gap(it), 0.0, gap(it), 0.0, 0.0) },
+                        (1..laps).map { GapPass(it, 0L, microsOf(gap(it)), 0.0, 0.0) },
                         emptyList(), null, null, 0,
                     ),
                 ),
@@ -105,6 +106,15 @@ class ExerciseResultTest {
         val r = exerciseOutcome(exercise, worked(listOf(1)), "s2", driven({ 0.6 }, { 10.06 }))
         assertEquals(OutcomeDoneNoGain, r.outcome)
         assertTrue(r.text.contains("took about the same time as before"), r.text)
+    }
+
+    @Test
+    fun `exactly half the way to the aim is done - a millisecond less is not`() {
+        // From 1.4 s to an aim of 0.4 s: 0.5 s off. As seconds, 1.4 - 0.9 came out just under 0.5 (FBBD-556).
+        for ((gap, done) in listOf(0.899 to true, 0.9 to true, 0.901 to false)) {
+            val r = exerciseOutcome(exercise, worked(listOf(1)), "s2", driven({ gap }, { 9.8 }))
+            assertEquals(if (done) OutcomeDoneFaster else OutcomeNotDone, r.outcome, "$gap")
+        }
     }
 
     @Test

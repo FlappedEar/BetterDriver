@@ -24,10 +24,12 @@ import com.flappedear.betterdriver.format.fixed
 // automatic a late throttle can be a choice (no kickdown mid-corner, a car still rotating), so the
 // text says what was observed and claims no cause.
 //
+// Times are compared in whole microseconds, never as differences of seconds (FBBD-556, PedalMicros.kt).
+//
 // The thresholds are first heuristics, not yet checked against laps where the gap was closed and
 // time gained (FBBD-420 validates them on track data).
 
-const val BrakeToThrottleGapAlgorithm = "brake-to-throttle-gap-v1"
+const val BrakeToThrottleGapAlgorithm = "brake-to-throttle-gap-v2"
 
 /** "Most passes", the default: two in three. */
 const val MostPassesShare = 2.0 / 3.0
@@ -60,7 +62,10 @@ data class GapThresholds(
     val approachMeters: Double = 150.0,
     /** The accelerator may come back this far after the corner's exit, metres. */
     val exitMeters: Double = 60.0,
-    /** A hole in the states longer than this between release and throttle drops the pass, seconds. */
+    /**
+     * The pedals not read for longer than this between release and throttle drop the pass, seconds: a hole
+     * in the states, or a wait for the next position (a stretch has the state of the fix it starts at).
+     */
     val maxHoleSeconds: Double = 0.3,
     /** A pass with a gap at least this long has the gap, seconds. */
     val gapSeconds: Double = 0.3,
@@ -74,23 +79,35 @@ data class GapThresholds(
     val longerFactor: Double = 2.0,
     /** ... and at least this much longer, seconds. */
     val longerSeconds: Double = 0.25,
-)
+) {
+    val maxHoleMicros: Long get() = microsOf(maxHoleSeconds)
+    val gapMicros: Long get() = microsOf(gapSeconds)
+    val longerMicros: Long get() = microsOf(longerSeconds)
+
+    /** Whether [micros] off both pedals is a gap: [gapSeconds] or more, to the microsecond (FBBD-556). */
+    fun isGap(micros: Long): Boolean = micros >= gapMicros
+}
 
 /** What one pass through a corner gives: a [GapPass] or a [GapExclusion]. */
 sealed interface GapPassOutcome
 
 /**
- * One pass's gap on lap [lapNumber]: the brake let off at [releaseTime] ([releaseMeters] along the
- * axis), the accelerator pressed at [throttleTime] ([throttleMeters]), [gapSeconds] apart.
+ * One pass's gap on lap [lapNumber]: the brake let off at [releaseMicros] ([releaseMeters] along the
+ * axis), the accelerator pressed at [throttleMicros] ([throttleMeters]), [gapMicros] apart. Both are
+ * microseconds from the session's first sample; the seconds are for showing.
  */
 data class GapPass(
     val lapNumber: Int,
-    val gapSeconds: Double,
-    val releaseTime: Double,
-    val throttleTime: Double,
+    val releaseMicros: Long,
+    val throttleMicros: Long,
     val releaseMeters: Double,
     val throttleMeters: Double,
-) : GapPassOutcome
+) : GapPassOutcome {
+    val gapMicros: Long get() = throttleMicros - releaseMicros
+    val gapSeconds: Double get() = secondsOf(gapMicros)
+    val releaseTime: Double get() = secondsOf(releaseMicros)
+    val throttleTime: Double get() = secondsOf(throttleMicros)
+}
 
 /** A pass on lap [lapNumber] that gives no gap, and why ([reason], one of the GapExcluded constants). */
 data class GapExclusion(val lapNumber: Int, val reason: String) : GapPassOutcome
@@ -106,12 +123,14 @@ data class CornerGap(
     val name: String,
     val passes: List<GapPass>,
     val excluded: List<GapExclusion>,
-    val medianSeconds: Double?,
+    val medianMicros: Long?,
     val spreadSeconds: Double?,
     val passesWithGap: Int,
     val flagged: Boolean = false,
     val unavailableReason: String = "",
-)
+) {
+    val medianSeconds: Double? get() = medianMicros?.let(::secondsOf)
+}
 
 /**
  * A flagged corner as the learning coach says it: [medianSeconds] off both pedals between brake and
@@ -172,17 +191,20 @@ fun brakeToThrottleGaps(analysis: SessionAnalysis, thresholds: GapThresholds = G
     val observations = mutableListOf<GapObservation>()
     val result = measuredCorners.map { c ->
         if (c.unavailableReason.isNotEmpty()) return@map c
-        val others = judged.filter { it.segmentId != c.segmentId }.mapNotNull { it.medianSeconds }
-        val baseline = median(others)
-        val median = c.medianSeconds ?: return@map c
+        val others = judged.filter { it.segmentId != c.segmentId }.mapNotNull { it.medianMicros }
+        val baseline = medianMicros(others)
+        val median = c.medianMicros ?: return@map c
         val most = c.passesWithGap >= thresholds.mostShare * c.passes.size
-        val longer = median >= thresholds.gapSeconds &&
+        val longer = thresholds.isGap(median) &&
             median >= baseline * thresholds.longerFactor &&
-            median >= baseline + thresholds.longerSeconds
+            median >= baseline + thresholds.longerMicros
         if (!(most && longer)) return@map c
+        val seconds = secondsOf(median)
+        val othersSeconds = secondsOf(baseline)
         observations += GapObservation(
-            c.segmentId, c.name, median, c.spreadSeconds, baseline, c.passesWithGap, c.passes.size,
-            c.passes.map { it.lapNumber }, observationText(c.name, median, c.passesWithGap, c.passes.size, baseline),
+            c.segmentId, c.name, seconds, c.spreadSeconds, othersSeconds, c.passesWithGap, c.passes.size,
+            c.passes.map { it.lapNumber },
+            observationText(c.name, seconds, c.passesWithGap, c.passes.size, othersSeconds),
         )
         c.copy(flagged = true)
     }
@@ -252,18 +274,16 @@ private fun cornerGap(
             is GapExclusion -> excluded += pass
         }
     }
-    val gaps = passes.map { it.gapSeconds }
+    val gaps = passes.map { it.gapMicros }
+    val withGap = gaps.count(t::isGap)
     if (passes.size < t.minPasses) {
         return CornerGap(
-            corner.id, corner.name, passes, excluded, median(gaps).takeIf { gaps.isNotEmpty() }, null,
-            gaps.count { it >= t.gapSeconds }, unavailableReason = GapCornerTooFewPasses,
+            corner.id, corner.name, passes, excluded, medianMicros(gaps).takeIf { gaps.isNotEmpty() }, null,
+            withGap, unavailableReason = GapCornerTooFewPasses,
         )
     }
-    val summary = summarizeConsistency(gaps, minimumSamples = t.minPasses)
-    return CornerGap(
-        corner.id, corner.name, passes, excluded, summary.median ?: median(gaps), summary.interquartileRange,
-        gaps.count { it >= t.gapSeconds },
-    )
+    val spread = summarizeConsistency(gaps.map(::secondsOf), minimumSamples = t.minPasses).interquartileRange
+    return CornerGap(corner.id, corner.name, passes, excluded, medianMicros(gaps), spread, withGap)
 }
 
 /**
@@ -304,7 +324,9 @@ private fun cornerOf(meters: Double, corners: List<TrackSegment>, t: GapThreshol
 /**
  * The gap of one lap through [corner]: from the last brake let off that belongs to it to the first
  * accelerator after that (a part throttle through the bend counts), which must come before the
- * corner's exit plus [GapThresholds.exitMeters].
+ * corner's exit plus [GapThresholds.exitMeters]. A throttle already on when the brake comes off, the two
+ * overlapping, is no time off both pedals: a gap of 0. A pass whose pedals were not read well enough in
+ * between to tell gives none ([unread]).
  */
 @Suppress("ReturnCount")
 private fun lapGap(
@@ -321,18 +343,22 @@ private fun lapGap(
     if (k == null || intervals[k].startMeters > corner.endProgressMeters + t.exitMeters) {
         return GapExclusion(lapNumber, GapExcludedNoThrottle)
     }
-    for (j in r until k) {
-        if (intervals[j + 1].startTime - intervals[j].endTime > t.maxHoleSeconds) {
-            return GapExclusion(lapNumber, GapExcludedDataGap)
-        }
-    }
     val off = intervals[r]
     val on = intervals[k]
-    return GapPass(lapNumber, on.startTime - off.endTime, off.endTime, on.startTime, off.endMeters, on.startMeters)
+    val pass = GapPass(lapNumber, microsOf(off.endTime), microsOf(on.startTime), off.endMeters, on.startMeters)
+    val lost = unread(intervals.subList(r, k + 1), pass.gapMicros, t)
+    return if (lost) GapExclusion(lapNumber, GapExcludedDataGap) else pass
 }
 
-private fun median(values: List<Double>): Double {
-    if (values.isEmpty()) return 0.0
-    val s = values.sorted()
-    return if (s.size % 2 == 1) s[s.size / 2] else (s[s.size / 2 - 1] + s[s.size / 2]) / 2.0
+/**
+ * Whether the pedals went unread between the last braking and the first throttle stretch of [stretches]
+ * in a way that leaves the [gapMicros] between them unknown (FBBD-556): for longer than
+ * [GapThresholds.maxHoleMicros] at once, in a hole or waiting for the next position; or in holes that
+ * alone decide whether it is a gap, as the foot may have been on a pedal in them.
+ */
+private fun unread(stretches: List<DrivingStateInterval>, gapMicros: Long, t: GapThresholds): Boolean {
+    val holes = stretches.zipWithNext { a, b -> maxOf(0L, microsOf(b.startTime) - microsOf(a.endTime)) }
+    val waits = stretches.dropLast(1).map { microsOf(it.endTime) - microsOf(it.startTime) }
+    val tooLong = (holes + waits).any { it > t.maxHoleMicros }
+    return tooLong || (t.isGap(gapMicros) && !t.isGap(gapMicros - holes.sum()))
 }

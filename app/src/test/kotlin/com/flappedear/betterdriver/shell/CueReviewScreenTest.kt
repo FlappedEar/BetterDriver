@@ -108,7 +108,7 @@ class CueReviewScreenTest {
         )
         val after = before.copy(lap = 5, timeMicros = before.timeMicros + 200_000)
         val result = CoachEvents.Result(5, after, false, -200_000, Confidence.HIGH, move = Move.NoData)
-        show(ReviewedCue(cue, result, pedals = PedalGap(0.12, 1.1)), layout)
+        show(ReviewedCue(cue, result, pedals = PedalGap(120_000, 1_100_000)), layout)
         assertTrue("the verdict has the time's colour", colorOf("Done") !in listOf(gain, loss))
         compose.onNodeWithText("0.12 s between the pedals, 1.10 s before").assertExists()
         assertEquals(loss, colorOf("Corner 0.20 s slower than before the cue"))

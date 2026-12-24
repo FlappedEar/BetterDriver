@@ -12,6 +12,7 @@ import com.flappedear.betterdriver.analysis.laps.LapReferenceIssue
 import com.flappedear.betterdriver.analysis.laps.LapSession
 import com.flappedear.betterdriver.analysis.laps.LapSessionStatus
 import com.flappedear.betterdriver.analysis.laps.TimedLap
+import com.flappedear.betterdriver.analysis.learning.brakeToThrottleGaps
 import com.flappedear.betterdriver.analysis.segments.ApprovedSegments
 import com.flappedear.betterdriver.analysis.segments.LapSectorTimes
 import com.flappedear.betterdriver.analysis.segments.SectorTime
@@ -19,6 +20,7 @@ import com.flappedear.betterdriver.analysis.segments.TrackSegment
 import com.flappedear.betterdriver.analysis.segments.TrackSegmentType
 import com.flappedear.betterdriver.recorder.Confidence
 import com.flappedear.betterdriver.recorder.RecorderEvent
+import kotlin.math.roundToLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -45,9 +47,11 @@ class PedalGapTest {
         val provenance: String = BrakingProvenanceMeasured,
         /** Seconds the car stood between lap 1 and lap 2. */
         val pause: Double = 0.0,
+        /** Seconds recorded before lap 1. */
+        val offset: Double = 0.0,
     )
 
-    private fun Laps.start(lap: Int) = (lap - 1) * 100.0 + if (lap > 1) pause else 0.0
+    private fun Laps.start(lap: Int) = offset + (lap - 1) * 100.0 + if (lap > 1) pause else 0.0
 
     /** Brake off at 11 s for c1 and at 25 s for c2, the throttle back a gap later. */
     private fun Laps.states(lap: Int): LapDrivingStates {
@@ -59,8 +63,11 @@ class PedalGapTest {
             100.0 to DrivingState.Accelerating,
         )
         var from = 0.0
-        val intervals = ends.map { (to, state) ->
-            DrivingStateInterval(t0 + from, t0 + to, from * 10, to * 10, state).also { from = to }
+        val intervals = ends.flatMap { (to, state) ->
+            // In stretches of a quarter of a second at most, as between positions.
+            val at = generateSequence(from) { it + 0.25 }.takeWhile { it < to - 1e-9 }.toList() + to
+            from = to
+            at.zipWithNext { a, b -> DrivingStateInterval(t0 + a, t0 + b, a * 10, b * 10, state) }
         }
         return LapDrivingStates(lap, intervals, provenance, lengthMeters = 1_000.0)
     }
@@ -115,7 +122,7 @@ class PedalGapTest {
     /** The coach's window: 2 to 19 s of the lap at c1, 16 to 33 s at c2, so that one reaches back into c1. */
     private fun Laps.events(s: Said): List<RecorderEvent> {
         val (from, to) = if (s.corner == 1) 2.0 to 19.0 else 16.0 to 33.0
-        fun micros(t: Double) = origin + ((start(s.lap) + t) * 1e6).toLong()
+        fun micros(t: Double) = origin + ((start(s.lap) + t) * 1e6).roundToLong()
         val time = ((to - from) * 1e6).toLong()
         val before = CornerPass(
             s.corner, s.beforeLive, 60.0, 150.0, 140.0, 60.0, time - s.gainMicros, pickupAt = 160.0,
@@ -170,6 +177,29 @@ class PedalGapTest {
         assertEquals(0.12, measured[0].seconds, 1e-6)
         assertEquals(0.5, measured[1].seconds, 1e-6)
         assertEquals(0.9, assertNotNull(measured[1].beforeSeconds), 1e-6)
+    }
+
+    /** 299, 300 and 301 ms are told apart wherever in the session they are driven, as the analysis tells them. */
+    @Test
+    fun theVerdictTurnsAtTheSameMicrosecondAsTheAnalysiss() {
+        for (offset in listOf(0.0, 1.1, 8.7, 61.04, 123.456789, 599.960001, 3_599.999999)) {
+            for ((micros, move) in listOf(299_000L to Move.Done, 300_000L to Move.NotDone, 301_000L to Move.NotDone)) {
+                val laps = Laps(listOf(1.1, micros / 1e6), offset = offset)
+                val cue = laps.review(Said(2)).cues.single()
+                assertEquals(PedalGap(micros, 1_100_000L), cue.pedals, "$micros at $offset")
+                assertEquals(move, cue.move, "$micros at $offset")
+                // The lap before has a gap too.
+                val counted = brakeToThrottleGaps(laps.analysis()).corners.first().passesWithGap - 1
+                assertEquals(if (move == Move.NotDone) 1 else 0, counted, "$micros at $offset")
+            }
+        }
+    }
+
+    @Test
+    fun overlappingPedalsAreDone() {
+        val gap = assertNotNull(Laps(listOf(1.1, 0.0)).gap(Said(2)))
+        assertEquals(PedalGap(0L, 1_100_000L), gap)
+        assertEquals(Move.Done, gap.move)
     }
 
     @Test

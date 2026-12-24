@@ -84,8 +84,8 @@ what came of it on the next pass:
 - **Brake to throttle** is judged by the time between letting the brake off and pressing the accelerator
   again on that very pass: "0.12 s between the pedals, 1.10 s before". Under 0.3 s it is **Done**. It is
   worked out from the recorded pedals when you open the review, so with such a cue the review takes a
-  little longer to open. It needs both pedals recorded, a lap that counts, and no doubt about which pass
-  it was. Otherwise the card reads **No data**, says only how far the return to throttle moved ("Back on
+  little longer to open. It needs both pedals recorded without a break, a lap that counts, and no doubt
+  about which pass it was. Otherwise the card reads **No data**, says only how far the return to throttle moved ("Back on
   throttle 11 m earlier than before"), and is not counted.
 - The corner's time, twice: against the pass before the cue ("Corner 0.60 s faster than before the
   cue") and against the coach's target ("Corner 0.09 s faster than the target"). Green is faster, red is
