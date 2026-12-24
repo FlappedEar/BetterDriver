@@ -4,7 +4,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
-import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 
 actual typealias IOException = java.io.IOException
@@ -32,10 +31,13 @@ actual object CoreFiles {
     // File.renameTo does not replace an existing file on Windows (Virtual BetterDriver, FBBD-503: a
     // track's identity could not be stored there), so the move replaces it, atomically where it can.
     actual fun move(from: String, to: String): Boolean = try {
+        // File.toPath works from the Android minimum SDK (26), including the non-atomic fallback.
+        val source = File(from).toPath()
+        val target = File(to).toPath()
         try {
-            Files.move(Path.of(from), Path.of(to), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            Files.move(source, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(Path.of(from), Path.of(to), StandardCopyOption.REPLACE_EXISTING)
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING)
         }
         true
     } catch (_: java.io.IOException) {
