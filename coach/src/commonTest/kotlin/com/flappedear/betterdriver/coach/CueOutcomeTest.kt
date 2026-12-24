@@ -208,14 +208,36 @@ class CueOutcomeTest {
     }
 
     @Test
+    fun brakingTooDeepAfterLaterWasSettledIsCoached() {
+        val own = after(85.0, 5_900_000)
+        val asks = SettledAsks().also { it.judge(outcome(cue(Advice.BrakeLater(15)), own), own) }
+        fun next(last: CornerPass) = asks.advice(last, last, target, left, null, null)
+        // Past the target's point and slow at the apex: a new problem, said as what it is.
+        val deep = own.copy(lap = 6, brakeAt = target.brakeAt + 12, minKmh = target.minKmh - 8, timeMicros = 6_300_000)
+        assertTrue(next(deep).first() is Advice.BrakeEarlier, "${next(deep)}")
+        // As he settled it but slow at the apex: the brake point stays unsaid, the speed is asked for.
+        val slow = own.copy(lap = 6, minKmh = target.minKmh - 8, timeMicros = 6_300_000)
+        assertTrue(next(slow).first() is Advice.CarrySpeed, "${next(slow)}")
+    }
+
+    @Test
     fun theOutcomeIsLoggedAndOlderLogsStillRead() {
         val own = after(85.0, 5_900_000)
         val later = cue(Advice.BrakeLater(15))
         val r = CueResult(1, later, own, false, 400_000, Confidence.HIGH, outcome(later, own))
         val text = CoachEvents.resultText(r)
-        assertTrue(text.endsWith(" conf=HIGH move=not_done problem=gone"), text)
+        assertTrue(text.endsWith(" conf=HIGH move=not_done problem=gone comparable=true"), text)
         val back = assertNotNull(CoachEvents.parseResult(text))
         assertEquals(Triple(false, Move.NotDone, Problem.Gone), Triple(back.improved, back.move, back.problem))
+        assertEquals(true, back.comparable)
+        // The target's sampling is not in the log: only the field says the comparison was not trusted.
+        val sparse = later.copy(target = target.copy(intervalMicros = 400_000))
+        val doubtful = CueResult(1, sparse, own, false, 400_000, Confidence.HIGH, outcome(sparse, own))
+        assertEquals(false, CoachEvents.parseResult(CoachEvents.resultText(doubtful))?.comparable)
+        val exercise = cue(Advice.BrakeToThrottle(), to = null)
+        val alone = CueResult(1, exercise, own, false, 400_000, Confidence.HIGH, outcome(exercise, own))
+        assertFalse("comparable" in CoachEvents.resultText(alone))
+        assertNull(t5Result.comparable)
         assertNull(t5Result.move)
         assertNull(t5Result.problem)
     }

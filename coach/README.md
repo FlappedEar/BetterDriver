@@ -62,7 +62,8 @@ line and returns what to say and when.
   problem is gone, still there or cannot be told. A front that slid, a rear that stepped out and a
   corner in pieces are read on the wheel whatever the time; any other advice names time lost to the
   target, gone once none is lost that way. The log's `improved` still means "every part done";
-  `move=` and `problem=` follow it.
+  `move=` and `problem=` follow it, and `comparable=`: whether both passes were measured well enough to
+  say the target was beaten.
 - **Settled advice** (FBBD-532). When a well-measured pass beats the target by 50 ms and the problem is
   gone, that advice is left out (`SettledAsks`) until a pass differs from the one that settled it the
   way the advice describes, or the target gets quicker than that pass. Only that advice: the rest of

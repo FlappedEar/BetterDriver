@@ -283,7 +283,11 @@ object CoachEvents {
         append(" gain_us=").append(r.gainMicros)
         append(" after=").append(passText(r.after))
         append(" conf=").append(r.confidence.name)
-        r.outcome?.let { append(" move=").append(it.move.code).append(" problem=").append(it.problem.code) }
+        r.outcome?.let { o ->
+            append(" move=").append(o.move.code).append(" problem=").append(o.problem.code)
+            // The passes in the log do not say how well they were measured, so the answer is kept.
+            if (o.toTargetMicros != null) append(" comparable=").append(o.reliable)
+        }
     }
 
     /** A cue read back from its event; null if the text is not one. */
@@ -321,7 +325,8 @@ object CoachEvents {
      * A result read back: the cue's [seq], the pass after it, whether it improved, the gain, and how
      * far the pass after it can be trusted ([confidence], FBBD-177). Whether the cue was carried out,
      * where that could be told, and whether its problem was gone ([move], [problem], FBBD-532) are null
-     * in a result logged before.
+     * in a result logged before. [comparable]: the pass and the target were both measured well enough to
+     * say the target was beaten ([CueOutcome.reliable]); null without a target or logged before.
      */
     data class Result(
         val seq: Int,
@@ -331,6 +336,7 @@ object CoachEvents {
         val confidence: Confidence,
         val move: Move? = null,
         val problem: Problem? = null,
+        val comparable: Boolean? = null,
     )
 
     fun parseResult(text: String): Result? = runCatching {
@@ -346,6 +352,7 @@ object CoachEvents {
             confidence = Confidence.parse(f["conf"]) ?: Confidence.MEDIUM,
             move = Move.parse(f["move"]),
             problem = Problem.parse(f["problem"]),
+            comparable = f["comparable"]?.toBooleanStrictOrNull(),
         )
     }.getOrNull()
 
