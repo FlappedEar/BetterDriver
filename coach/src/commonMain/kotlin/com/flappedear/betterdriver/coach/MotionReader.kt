@@ -8,6 +8,9 @@ import com.flappedear.betterdriver.timing.steering.MotionReading
 import com.flappedear.betterdriver.timing.steering.MotionSource
 import com.flappedear.betterdriver.timing.steering.motionBinding
 
+private const val HistoryUs = 2_000_000L
+private const val HistoryLimit = 512
+
 /** One instance per recording. Retain the source time even when several fixes see the same packet. */
 internal class MotionReader(channels: Collection<ChannelDef>, pedal: Int?, steering: Int?) {
     private val bindings = channels.mapNotNull { def ->
@@ -19,21 +22,26 @@ internal class MotionReader(channels: Collection<ChannelDef>, pedal: Int?, steer
         }
         def.id to binding
     }.toMap()
-    private val latest = mutableMapOf<Int, Pair<Long, Double>>()
+    private val history = mutableMapOf<Int, ArrayDeque<Pair<Long, Double>>>()
 
     fun read(set: SampleSet) {
         for (v in set.values) {
-            if (v.channelId in bindings) latest[v.channelId] = set.tMicros to v.value
+            if (v.channelId !in bindings) continue
+            val packets = history.getOrPut(v.channelId) { ArrayDeque() }
+            packets.addLast(set.tMicros to v.value)
+            while (packets.size > HistoryLimit || packets.first().first < set.tMicros - HistoryUs) {
+                packets.removeFirst()
+            }
         }
     }
 
-    fun frame(t: Long): MotionFrame {
+    fun frame(t: Long, fixAgeUs: Long): MotionFrame {
         val values = mutableMapOf<MotionAxis, MotionReading>()
         for ((id, binding) in bindings) {
-            val (time, raw) = latest[id] ?: continue
+            val (time, raw) = history[id]?.lastOrNull { it.first <= t } ?: continue
             binding.reading(raw, t - time)?.let { values[binding.axis] = it }
         }
-        return MotionFrame(values)
+        return MotionFrame(values, fixAgeUs)
     }
 }
 

@@ -172,6 +172,41 @@ class DynamicsDetectorTest {
     }
 
     @Test
+    fun `a device gyro needs consistent earlier scale and polarity in each direction`() {
+        for (side in sides) {
+            fun read(flipped: Boolean) = slide(side, PossibleCause.Braking).mapIndexed { i, point ->
+                val values = point.motion!!.readings.toMutableMap()
+                values.remove(MotionAxis.YawDps)
+                val gyro = when {
+                    i >= 12 -> -side * 65.0
+                    flipped && i % 2 == 0 -> side * 36.0
+                    else -> -side * 36.0
+                }
+                values[MotionAxis.DeviceZDps] = MotionReading(gyro, 0, MotionSource.Inertial)
+                point.copy(motion = MotionFrame(values))
+            }
+            val calibrated = assertNotNull(steeringPass(read(false), side > 0)).observations.single()
+            assertEquals(DynamicsKind.Oversteer, calibrated.kind)
+            val conflicting = assertNotNull(steeringPass(read(true), side > 0)).observations.single()
+            assertEquals(DynamicsKind.OppositeLock, conflicting.kind)
+        }
+    }
+
+    @Test
+    fun `opposing acceleration or throttle evidence prevents any pedal attribution`() {
+        for (side in sides) {
+            val trace = slide(side, PossibleCause.Lift).map { point ->
+                val values = point.motion!!.readings.toMutableMap()
+                values[MotionAxis.ForwardG] = MotionReading(0.35, 0, MotionSource.Inertial)
+                point.copy(motion = MotionFrame(values))
+            }
+            val event = assertNotNull(steeringPass(trace, side > 0)).observations.single()
+            assertEquals(DynamicsKind.Oversteer, event.kind)
+            assertEquals(PossibleCause.Unknown, event.cause)
+        }
+    }
+
+    @Test
     fun `signal contracts reject wrong units time travel and dependent orientation`() {
         val can = Provenance.MEASURED_CAN
         assertNull(motionBinding("steering_angle", "rad", can))

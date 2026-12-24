@@ -6,6 +6,7 @@ import com.flappedear.betterdriver.timing.steering.SteeringModel
 import com.flappedear.betterdriver.timing.steering.SteeringPass
 import com.flappedear.betterdriver.timing.steering.bends
 import com.flappedear.betterdriver.timing.steering.steeringPass
+import kotlin.math.roundToLong
 
 // What the hands did through a corner in the line analysis (FBBD-321): the same reading the live
 // coach makes of a pass (timing/steering), here from the points of a pass's line.
@@ -38,7 +39,7 @@ internal fun steeringOf(
     val bends = bends(xy, driven)
     val samples = points.mapIndexed { i, p ->
         SteerSample(
-            start + along[i], p.steerDeg!!, bends[i], p.time?.let { (it * LineTimeUs).toLong() },
+            start + along[i], p.steerDeg!!, bends[i], p.time?.let { (it * LineTimeUs).roundToLong() },
             speedKmh = p.speedKmh, motion = p.motion,
         )
     }

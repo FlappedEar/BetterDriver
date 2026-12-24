@@ -190,6 +190,7 @@ data class LinePlan(
     val corners: List<PlanCorner>,
     /** The car's gears (FBBD-326): the coach reads the gear of a pass with them; null without. */
     val gearbox: Gearbox? = null,
+    val observations: List<LineObservation> = emptyList(),
 ) {
     /** Most time to find first. */
     val ranked: List<PlanCorner> get() = corners.sortedByDescending { it.gainSeconds }
@@ -348,6 +349,7 @@ fun linePlan(
             )
         },
         gearbox = line.gearbox,
+        observations = line.observations,
     ).withVerifiedSteering()
 }
 

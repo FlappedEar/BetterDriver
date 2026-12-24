@@ -24,7 +24,11 @@ private const val Gravity = 9.80665
 
 /** Ages survive a change from the session to the lap clock. Missing values are never filled with zero. */
 @Serializable
-data class MotionFrame(val readings: Map<MotionAxis, MotionReading>) {
+data class MotionFrame(
+    val readings: Map<MotionAxis, MotionReading>,
+    /** The receiver delay already used to align these readings. Zero on a corrected recording. */
+    val fixAgeUs: Long = 0L,
+) {
     operator fun get(axis: MotionAxis): MotionReading? = readings[axis]?.takeIf {
         it.value.isFinite() && it.ageUs in 0..MaxAgeUs
     }
@@ -94,6 +98,7 @@ fun motionBinding(channel: String, units: String, provenance: Provenance?): Moti
     val unit = units.lowercase().trim()
     val measured = provenance?.measured == true
     val direct = measured || provenance == Provenance.SIMULATED
+    val transmission = if (direct) MotionSource.Transmission else MotionSource.Derived
     val pedal = if (direct) MotionSource.Pedals else MotionSource.Derived
     return when {
         key in setOf("steering_angle", "steering_wheel_angle") && unit in setOf("deg", "°") ->
@@ -101,8 +106,8 @@ fun motionBinding(channel: String, units: String, provenance: Provenance?): Moti
         key in Pedals && unit == "%" -> MotionBinding(Pedals.getValue(key), pedal)
         key in Pedals && unit == "fraction" -> MotionBinding(Pedals.getValue(key), pedal, MaxPct)
         key == "brake_pressure" && unit == "bar" -> MotionBinding(MotionAxis.BrakeBar, pedal)
-        key in setOf("rpm", "engine_rpm") && unit == "rpm" -> MotionBinding(MotionAxis.Rpm, MotionSource.Transmission)
-        key == "gear" && unit in setOf("", "gear") -> MotionBinding(MotionAxis.Gear, MotionSource.Transmission)
+        key in setOf("rpm", "engine_rpm") && unit == "rpm" -> MotionBinding(MotionAxis.Rpm, transmission)
+        key == "gear" && unit in setOf("", "gear") -> MotionBinding(MotionAxis.Gear, transmission)
         key in WheelSpeeds && unit == "km/h" && measured ->
             MotionBinding(WheelSpeeds.getValue(key), MotionSource.WheelSpeeds)
         else -> inertialBinding(key, unit, measured)

@@ -106,7 +106,7 @@ internal class CoachLink(
     override fun onSamples(set: SampleSet) {
         fixAge?.add(set)
         // Read before the coach is known, so the pedal value is there for the first fix.
-        val fix = reader.read(set)
+        val fix = reader.readAtFixAge(set, fixAge?.micros ?: 0L)
         val m = coach ?: return
         // The track is detected at the first position; until the coach knows it there is nothing to coach.
         if (trackSentTo !== m) sendTrack(m)
@@ -117,7 +117,7 @@ internal class CoachLink(
                 putDouble(CoachProtocol.LAT, fix.lat)
                 putDouble(CoachProtocol.LON, fix.lon)
                 putDouble(CoachProtocol.SPEED, fix.speedKmh ?: Double.NaN)
-                putLong(CoachProtocol.FIX_AGE_US, fixAge?.micros ?: 0L)
+                putLong(CoachProtocol.FIX_AGE_US, fix.ageMicros)
                 putDouble(CoachProtocol.THROTTLE, fix.throttlePct ?: Double.NaN)
                 putDouble(CoachProtocol.STEERING, fix.steerDeg ?: Double.NaN)
                 putDouble(CoachProtocol.RPM, fix.rpm ?: Double.NaN)

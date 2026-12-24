@@ -154,7 +154,7 @@ class LiveSession private constructor(
             // Read before the coach starts, so the pedal value is there for its first fix.
             fixAge?.add(set)
             val age = fixAge?.micros ?: 0L
-            val fix = coachReader.read(set)?.let { if (age > 0L) it.copy(ageMicros = age) else it }
+            val fix = coachReader.readAtFixAge(set, age)
             coach?.onFix(fix, timing.detection)
         }
     }

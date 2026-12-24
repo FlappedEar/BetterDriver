@@ -30,7 +30,7 @@ internal class MotionProbe(session: TelemetrySession, wheel: TelemetryChannel?) 
             val hit = channel.timestamps.binarySearch(seconds)
             val index = if (hit < 0) -hit - 2 else hit
             if (index < 0) continue
-            val age = ((seconds - channel.timestamps[index]) * SecondUs).roundToLong()
+            val age = (seconds * SecondUs).roundToLong() - (channel.timestamps[index] * SecondUs).roundToLong()
             binding.reading(channel.values[index], age)?.let { samples[binding.axis] = it }
         }
         return MotionFrame(samples)

@@ -213,6 +213,7 @@ data class LineAnalysis(
     val sessions: Int,
     /** The car's gears as the sessions show them (FBBD-326); null without engine speed or a known gearbox. */
     val gearbox: Gearbox? = null,
+    val observations: List<LineObservation> = emptyList(),
 ) {
     /** Most time to find first. */
     val ranked: List<CornerLine> get() = corners.sortedByDescending { it.gainSeconds }
@@ -260,11 +261,13 @@ internal fun lineOf(reader: LineReader, read: List<SessionLines>, thresholds: Li
     val own = read.first()
     val reference = own.reference ?: return null
     val gearbox = fitGearbox(read.map { it.drive }.filter { it.isNotEmpty() })
+    val observations = mutableListOf<LineObservation>()
     val corners = reader.windows.indices.mapNotNull { k ->
         val w = reader.windows[k]
-        val measured = reference.passes[k] ?: return@mapNotNull null
         // The target is a time driven twice (FBBD-177), as the coach's: the second fastest pass.
         val second = read.flatMap { it.fastest[k] }.sortedBy { it.seconds }.getOrNull(ConfirmingPasses - 1)
+        observations += own.wheels.getOrNull(k).orEmpty().observations(w.corner.id, second?.steering)
+        val measured = reference.passes[k] ?: return@mapNotNull null
         val refPass = measured.copy(steering = measured.steering?.withUnwindObservation(second?.steering))
         val ahead = second != null && refPass.seconds - second.seconds >= thresholds.gainSeconds
         val target = if (ahead) second!! else refPass
@@ -281,7 +284,10 @@ internal fun lineOf(reader: LineReader, read: List<SessionLines>, thresholds: Li
             own.pace?.median?.getOrNull(k),
         )
     }
-    return LineAnalysis(reference.number, reference.lapSeconds, corners, read.sumOf { it.laps }, read.size, gearbox)
+    return LineAnalysis(
+        reference.number, reference.lapSeconds, corners, read.sumOf { it.laps }, read.size, gearbox,
+        observations.sortedBy { it.event.startUs },
+    )
 }
 
 /** Overload for a list of sessions already read. */
@@ -308,6 +314,7 @@ internal class SessionLines(
     val drive: List<DriveSample> = emptyList(),
     /** Per window, every eligible lap's slowest point (FBBD-326); empty lists without engine speed. */
     val apexes: List<List<ApexReading>> = emptyList(),
+    val wheels: List<List<LapWheel>> = emptyList(),
 )
 
 internal class ReferenceLap(val number: Int, val lapSeconds: Double, val passes: List<LinePass?>)
@@ -421,7 +428,18 @@ internal class LineReader(
                 }
             }
         }
-        return SessionLines(fastest, road, reference, laps.size, pace, drive, apexes)
+        // Only the analysed recording contributes observations. Keep summaries, never all lap traces.
+        val wheels = if (reference != null && vehicleChannel(source.session, VehicleChannel.SteeringAngle) != null) {
+            windows.indices.map { k ->
+                laps.indices.mapNotNull { i ->
+                    val duration = seconds[k][i] ?: return@mapNotNull null
+                    pass(k, i, duration).steering?.let { LapWheel(laps[i].number, it) }
+                }
+            }
+        } else {
+            emptyList()
+        }
+        return SessionLines(fastest, road, reference, laps.size, pace, drive, apexes, wheels)
     }
 
     /** The road the laps of every session used through window [k], where at least [MinimumBandLaps] went. */

@@ -3,6 +3,7 @@ package com.flappedear.betterdriver.coach
 import com.flappedear.betterdriver.recorder.ChannelDef
 import com.flappedear.betterdriver.recorder.SampleSet
 import com.flappedear.betterdriver.recorder.store.SessionData
+import com.flappedear.betterdriver.timing.steering.MotionAxis
 import com.flappedear.betterdriver.timing.steering.SteeringModel
 import com.flappedear.betterdriver.timing.steering.steeringModelFor
 
@@ -71,18 +72,23 @@ class CoachFixReader(
     private val rpmValue = Latest(rpm, MaxRpmAgeMicros)
 
     /** The fix in [set], if it has one, with the pedal and the wheel when read in the last [MaxPedalAgeMicros]. */
-    fun read(set: SampleSet): CoachFix? {
+    fun read(set: SampleSet): CoachFix? = readAtFixAge(set, 0L)
+
+    /** Align the wheel and diagnostic context to the receiver fix. Existing lap and speech clocks stay intact. */
+    fun readAtFixAge(set: SampleSet, ageMicros: Long): CoachFix? {
         pedalValue.read(set)
         steeringValue.read(set)
         rpmValue.read(set)
         motion?.read(set)
         val fix = set.toCoachFix() ?: return null
+        val frame = motion?.frame(set.tMicros - ageMicros, ageMicros)
         return fix.copy(
             throttlePct = pedalValue.at(set.tMicros) ?: fix.throttlePct,
-            steerDeg = steeringValue.at(set.tMicros) ?: fix.steerDeg,
+            steerDeg = frame?.get(MotionAxis.WheelDeg)?.value ?: steeringValue.at(set.tMicros - ageMicros),
+            ageMicros = ageMicros,
             rpm = rpmValue.at(set.tMicros) ?: fix.rpm,
             steeringModel = steeringModel,
-            motion = motion?.frame(set.tMicros),
+            motion = frame,
         )
     }
 

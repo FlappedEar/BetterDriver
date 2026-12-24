@@ -102,7 +102,7 @@ data class SteeringPass(
     val turnInAt: Double,
     /** Where the wheel last held [FullLockShare] of the peak before opening to [OpenShare]; null if it did not open. */
     val unwindAt: Double?,
-    /** Times lock was added again by [CorrectionDeg] after being eased by as much, from turn-in to the unwind. */
+    /** Times lock was added again by [CorrectionDeg] after being eased by as much, through the exit. */
     val corrections: Int,
     /** Sustained opposite lock during this turn, including after the unwind. No slip inference. */
     val countersteer: Boolean,
@@ -200,7 +200,7 @@ sealed interface SteerAdvice {
     @Serializable
     data class OpenEarlier(val meters: Int) : SteerAdvice
 
-    /** Countersteer before the wheel opened, which the target did not need: the rear stepped out. */
+    /** Read-only legacy code. Countersteer cannot establish that the rear stepped out. */
     @Serializable
     data object Oversteer : SteerAdvice
 }

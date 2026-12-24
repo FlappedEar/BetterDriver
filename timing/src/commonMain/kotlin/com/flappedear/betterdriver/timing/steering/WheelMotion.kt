@@ -43,7 +43,11 @@ internal fun sustained(samples: List<SteerSample>, run: IntRange): Boolean {
     return when {
         a.tMicros == null -> b.along - a.along >= MinExtentMeters
         start == null || end == null || end - start < MinHoldUs -> false
-        else -> run.any { i -> samples[i].readingTime?.let { it > start && it < end } == true }
+        else -> {
+            val times = run.mapNotNull { samples[it].readingTime }
+            times.size == run.last - run.first + 1 && times.distinct().size >= MinReadings &&
+                times.zipWithNext().all { (a, b) -> b - a in 0..MaxFrameGapUs }
+        }
     }
 }
 

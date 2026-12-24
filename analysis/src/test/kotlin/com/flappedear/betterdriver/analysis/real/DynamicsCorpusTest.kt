@@ -42,7 +42,7 @@ class DynamicsCorpusTest {
                 hands += wheel.size
                 assertTrue(wheel.all { it.pushDeg == null })
                 if (fixes.none { it.steerDeg != null }) assertTrue(wheel.isEmpty())
-                events += wheel.sumOf { it.observations.size }
+                events += line?.observations.orEmpty().size
             }
             assertTrue(windows > 0)
             println("DYNAMICS_CORPUS ${track.id} sessions=${files.size} windows=$windows wheel=$hands events=$events")

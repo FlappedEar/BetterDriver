@@ -321,9 +321,10 @@ class PassMeter(
         for (i in 1 until points.size) along[i] = along[i - 1] + (points[i] - points[i - 1]).length()
         val bends = bends(points, along)
         val samples = read.mapIndexed { i, sample ->
+            val frame = sample.reading.syncedMotion()
             SteerSample(
-                sample.along, sample.reading.steerDeg!!, bends[i], sample.tMicros,
-                speedKmh = sample.kmh.takeIf { sample.measured }, motion = sample.reading.syncedMotion(),
+                sample.along, sample.reading.steerDeg!!, bends[i], sample.tMicros - (frame?.fixAgeUs ?: 0L),
+                speedKmh = sample.kmh.takeIf { sample.measured }, motion = frame,
             )
         }
         val model = read.first().reading.steeringModel?.takeIf { m -> read.all { it.reading.steeringModel == m } }

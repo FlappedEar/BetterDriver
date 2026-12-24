@@ -47,15 +47,19 @@ internal fun List<SteerSample>.pedals(at: Int): PedalEvidence {
     return PedalEvidence(throttle, speed, cause)
 }
 
+private fun consistentChange(speed: Double?, g: Double?, sign: Double): Boolean =
+    (speed != null || g != null) && (g == null || g * sign > AccelerationG) &&
+        (speed == null || speed * sign > MovingKmh)
+
 /** Brake state must be known, including for a lift. A throttle position alone does not imply acceleration. */
 private fun classifyPedals(brake: Boolean?, change: Double?, speed: Double?, g: Double?): PossibleCause {
-    val slowing = g?.let { it < -AccelerationG } ?: (speed != null && speed < -MovingKmh)
-    val accelerating = g?.let { it > AccelerationG } ?: (speed != null && speed > MovingKmh)
+    val slowing = consistentChange(speed, g, -1.0)
+    val accelerating = consistentChange(speed, g, 1.0)
+    val throttle = change ?: 0.0
     return when {
-        brake == true && slowing && (change ?: 0.0) <= -ThrottleStep -> PossibleCause.Unknown
-        brake == true && slowing -> PossibleCause.Braking
-        brake == false && change != null && change <= -ThrottleStep && slowing -> PossibleCause.Lift
-        brake == false && change != null && change >= ThrottleStep && accelerating -> PossibleCause.Acceleration
+        brake == true && slowing && kotlin.math.abs(throttle) < ThrottleStep -> PossibleCause.Braking
+        brake == false && throttle <= -ThrottleStep && slowing -> PossibleCause.Lift
+        brake == false && throttle >= ThrottleStep && accelerating -> PossibleCause.Acceleration
         else -> PossibleCause.Unknown
     }
 }

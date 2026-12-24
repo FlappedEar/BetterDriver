@@ -4,20 +4,27 @@ package com.flappedear.betterdriver.analysis.real
 
 import com.flappedear.betterdriver.analysis.line.DayPlan
 import com.flappedear.betterdriver.analysis.line.DayPlanStore
+import com.flappedear.betterdriver.analysis.line.LineObservation
 import com.flappedear.betterdriver.analysis.line.LinePlan
 import com.flappedear.betterdriver.analysis.line.LinePlanStore
 import com.flappedear.betterdriver.analysis.line.PlanAdvice
 import com.flappedear.betterdriver.analysis.line.PlanCorner
 import com.flappedear.betterdriver.analysis.line.PlanPass
+import com.flappedear.betterdriver.timing.steering.CornerPhase
+import com.flappedear.betterdriver.timing.steering.DynamicsEvent
+import com.flappedear.betterdriver.timing.steering.DynamicsEvidence
+import com.flappedear.betterdriver.timing.steering.DynamicsKind
+import com.flappedear.betterdriver.timing.steering.Intensity
 import com.flappedear.betterdriver.timing.steering.SteerAdvice
 import com.flappedear.betterdriver.timing.steering.SteeringModel
 import com.flappedear.betterdriver.timing.steering.SteeringPass
-import org.junit.jupiter.api.io.TempDir
+import com.flappedear.betterdriver.timing.steering.Support
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import org.junit.jupiter.api.io.TempDir
 
 class PlanSteeringTest {
     @TempDir
@@ -55,7 +62,11 @@ class PlanSteeringTest {
             assertNull(corner.typical?.steering?.pushDeg)
             assertEquals(listOf<SteerAdvice>(SteerAdvice.Smoother), corner.advice.steering)
         }
-        val modelled = plan(SteeringModel.Frs)
+        val event = DynamicsEvent(
+            DynamicsKind.OppositeLock, CornerPhase.Exit, 420_000L, 72.0, 120_000L, Intensity.Mild,
+            DynamicsEvidence(-7.0), Support.Low, proposal = "Kontra na wyjściu",
+        )
+        val modelled = plan(SteeringModel.Frs).copy(observations = listOf(LineObservation("c5", 7, event)))
         sessions.save(modelled)
         assertEquals(modelled, sessions.get("track"))
     }
