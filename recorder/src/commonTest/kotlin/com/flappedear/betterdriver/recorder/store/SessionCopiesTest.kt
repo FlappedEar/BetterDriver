@@ -1,6 +1,7 @@
 package com.flappedear.betterdriver.recorder.store
 
 import com.flappedear.betterdriver.recorder.ChannelDef
+import com.flappedear.betterdriver.recorder.DriveSource
 import com.flappedear.betterdriver.recorder.ImportOrigin
 import com.flappedear.betterdriver.recorder.SessionInfo
 import kotlin.test.Test
@@ -33,6 +34,8 @@ class SessionCopiesTest {
 
     @Test
     fun copiesThatHoldDifferentDataBothStay() {
+        val confirmed = session("b", imported = vbo.copy(source = DriveSource.REAL))
+        assertEquals(emptyList(), extras(session("a"), confirmed), "keep the evidence on reimport")
         val rpm = listOf(ChannelDef(200, "Engine_RPM", "rpm", "import", 0))
         val withRpm = session("b").let { it.copy(info = it.info.copy(channels = rpm)) }
         assertEquals(emptyList(), extras(session("a"), withRpm), "other channels")

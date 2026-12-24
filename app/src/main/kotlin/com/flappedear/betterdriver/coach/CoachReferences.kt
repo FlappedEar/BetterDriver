@@ -24,7 +24,7 @@ internal fun coachLibrary(context: Context): CoachLibrary {
         SessionStore(sessionsDir(context)),
         coachReferencesDir(context),
         tracks = { tracks.all() },
-        plans = { id -> lines.get(id)?.let(::plannedTargets) },
+        plans = { track, ids -> lines.forCoach(track, ids)?.let(::plannedTargets) },
     )
 }
 

@@ -1,5 +1,6 @@
 package com.flappedear.betterdriver.transfer.foreign
 
+import com.flappedear.betterdriver.recorder.DriveSource
 import com.flappedear.betterdriver.recorder.Provenance
 
 /** A session file from another app that [SessionImport] can turn into a session (FBBD-164). */
@@ -114,6 +115,9 @@ interface ImportSink {
 
     /** The device or app the file names as its maker, such as a GPX file's creator (FBBD-174). */
     fun receiver(name: String) = Unit
+
+    /** Evidence about the recording, independent of the program that exported it. */
+    fun driveSource(source: DriveSource) = Unit
 
     /** Where the file says its acceleration columns come from, when it says (FBBD-174). */
     fun accelerationSource(provenance: Provenance) = Unit

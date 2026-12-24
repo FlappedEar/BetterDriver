@@ -67,7 +67,7 @@ private fun lastSampleMicros(dir: File): Long? = try {
 class CoachLibrary(
     private val sessions: SessionStore,
     private val dir: File,
-    private val plans: (trackId: String) -> PlannedTargets? = { null },
+    private val plans: (Track, Set<String>) -> PlannedTargets? = { _, _ -> null },
     private val tracks: () -> List<Track>,
 ) {
     val references = CoachReferenceStore(dir.path)
@@ -225,15 +225,24 @@ class CoachLibrary(
         stop: () -> Boolean = { false },
         drivenOnly: Boolean = false,
     ): CoachReference? {
-        val usable = sessions.list().filter { it.state != SessionState.RECORDING && it.id != exclude }
-        val here = usable.filter { found.trackOf[it.id] == track.id }.map { it.id }
-        val current = references.get(track.id)
-        val plan = plans(track.id)?.let { if (drivenOnly) it.drivenOnly() else it }
+        val listed = sessions.list()
+        val atTrack = listed.filter {
+            it.state != SessionState.RECORDING && it.id != exclude && found.trackOf[it.id] == track.id
+        }
+        // While recording use the active profile. A background refresh warms just the newest eligible profile.
+        val profile = if (exclude == null) {
+            atTrack.firstOrNull { it.info.eligibleForReference }?.info
+        } else {
+            listed.firstOrNull { it.id == exclude }?.info
+        }
+        val here = atTrack.filter { profile?.sharesReferenceWith(it.info) == true }.map { it.id }
+        val current = references.get(track.id)?.takeIf { it.carId == profile?.carId }
+        val plan = plans(track, here.toSet())?.let { if (drivenOnly) it.drivenOnly() else it }
         val upToDate = current != null && current.fits(track) && current.sessions.toSet() == here.toSet() &&
             current.planKey == plan?.key
         val laps = if (upToDate) null else lapsAt(track, here, found, stop)
         if (laps == null) return current
-        val built = buildReference(track, laps, plan)
+        val built = buildReference(track, laps, plan)?.copy(carId = profile?.carId)
         if (built == null) references.delete(track.id) else references.save(built)
         return built
     }
@@ -283,6 +292,6 @@ class CoachLibrary(
         val ProcessLock = Any()
 
         /** A session changes when its state or length does (recovered, imported again). */
-        fun stampOf(s: SessionSummary) = "${s.state} ${s.durationMicros ?: ""}"
+        fun stampOf(s: SessionSummary) = "v2 ${s.state} ${s.durationMicros ?: ""}"
     }
 }

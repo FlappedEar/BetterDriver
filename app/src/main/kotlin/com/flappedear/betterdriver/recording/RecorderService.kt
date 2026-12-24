@@ -233,7 +233,8 @@ class RecorderService : Service() {
                 lastError = null
                 val car = intent.getStringExtra(RecorderProtocol.EXTRA_CAR).orEmpty()
                 val track = intent.getStringExtra(RecorderProtocol.EXTRA_TRACK).orEmpty()
-                if (goForeground()) startRecording(car, track, gnssFrom(intent), sensorsFrom(intent))
+                val carId = intent.getStringExtra(RecorderProtocol.EXTRA_CAR_ID)
+                if (goForeground()) startRecording(car, track, gnssFrom(intent), sensorsFrom(intent), carId)
             }
             RecorderProtocol.ACTION_STOP -> stopRecording()
             // Restarted by the system after this process was killed (START_STICKY). If a recording was
@@ -241,7 +242,10 @@ class RecorderService : Service() {
             null -> if (wanted.getBoolean(KeyWanted, false) && goForeground()) {
                 val car = wanted.getString(KeyCar, "").orEmpty()
                 restartOf = wanted.getString(KeySession, null)
-                startRecording(car, wanted.getString(KeyTrack, "").orEmpty(), wantedGnss(wanted), wantedSensors(wanted))
+                startRecording(
+                    car, wanted.getString(KeyTrack, "").orEmpty(), wantedGnss(wanted), wantedSensors(wanted),
+                    wanted.getString(RecorderProtocol.EXTRA_CAR_ID, null),
+                )
             } else {
                 stopSelf(startId)
             }
@@ -268,7 +272,13 @@ class RecorderService : Service() {
     }
 
     @Suppress("TooGenericExceptionCaught") // Any startup failure is reported to the UI, never a crash.
-    private fun startRecording(car: String, track: String, gnss: GnssRef?, sensors: List<SensorRef>) = control.execute {
+    private fun startRecording(
+        car: String,
+        track: String,
+        gnss: GnssRef?,
+        sensors: List<SensorRef>,
+        carId: String?,
+    ) = control.execute {
         // Running, or still finishing after a stop (Audit A03): one writer at a time.
         active?.let { return@execute DebugLog.i(Tag, "start ignored: recording ${it.recording.id} has not ended") }
         if (gnss == null) {
@@ -285,6 +295,7 @@ class RecorderService : Service() {
             val info = SessionInfo(
                 startUtcMillis = System.currentTimeMillis(),
                 car = car,
+                carId = carId,
                 track = track,
                 devices = sources.map { it.name },
                 channels = gnssChannels(gnss),
@@ -325,7 +336,7 @@ class RecorderService : Service() {
                     coachStatus = CoachStatus.None
                     coach?.bind()
                     cpu.acquire()
-                    rememberWanted(wanted, car, track, gnss, sensors)
+                    rememberWanted(wanted, info, gnss, sensors)
                     val notification = recordingNotification(this, info.startUtcMillis, notificationDetail(info))
                     getSystemService(NotificationManager::class.java).notify(NotificationId, notification)
                 }
@@ -479,12 +490,12 @@ class RecorderService : Service() {
         /** What a restart after this process is killed records again (START_STICKY). Main thread. */
         private fun rememberWanted(
             wanted: SharedPreferences,
-            car: String,
-            track: String,
+            info: SessionInfo,
             gnss: GnssRef,
             sensors: List<SensorRef>,
         ) {
-            wanted.edit().putBoolean(KeyWanted, true).putString(KeyCar, car).putString(KeyTrack, track)
+            wanted.edit().putBoolean(KeyWanted, true).putString(KeyCar, info.car).putString(KeyTrack, info.track)
+                .putString(RecorderProtocol.EXTRA_CAR_ID, info.carId)
                 .putString(KeyRaceBoxAddress, gnss.address).putString(KeyRaceBoxName, gnss.name)
                 .putBoolean(KeyGnssDemo, gnss.demo).putString(KeyGnssType, gnss.type.name)
                 .putString(KeySensors, sensors.joinToString("\n") { it.encode() }).commit()

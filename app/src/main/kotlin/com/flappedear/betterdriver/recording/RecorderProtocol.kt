@@ -22,6 +22,7 @@ internal object RecorderProtocol {
     const val ACTION_START = "com.flappedear.betterdriver.recording.START"
     const val ACTION_STOP = "com.flappedear.betterdriver.recording.STOP"
     const val EXTRA_CAR = "car"
+    const val EXTRA_CAR_ID = "carId"
     const val EXTRA_TRACK = "track"
 
     /**

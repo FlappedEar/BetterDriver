@@ -110,6 +110,20 @@ class SessionFocusTest {
         }
 
     @Test
+    fun reanalysisCannotReactivateAnExerciseFromAnOlderLayout() = withDir { dir ->
+        val store = SessionFocusStore(dir.path)
+        val r = record("s1", 1_000, 0)
+        val pick = ExercisePick("chosen", 2_000)
+        store.save(r.copy(exercisePick = pick))
+        val current = r.copy(trackRevision = 1, trackLayout = "Short")
+        store.save(current)
+        store.save(current)
+        val saved = assertNotNull(store.get("sim", "s1"))
+        assertEquals(pick, saved.exercisePick)
+        assertTrue(saved.historicalExercise)
+    }
+
+    @Test
     fun `a written record says its format and version, and one of a newer version reads as none`() = withDir { dir ->
         val store = SessionFocusStore(dir.path)
         val r = record("s1", 1_000, 0)

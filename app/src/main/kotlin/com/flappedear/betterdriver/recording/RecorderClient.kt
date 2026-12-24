@@ -187,6 +187,7 @@ class RecorderClient private constructor(private val context: Context) {
         gnss: GnssRef?,
         phoneVideo: VideoMode? = null,
         sensors: List<SensorRef> = emptyList(),
+        carId: String? = null,
     ) {
         val refused = when {
             gnss == null -> RecorderService.NoReceiver
@@ -203,6 +204,7 @@ class RecorderClient private constructor(private val context: Context) {
         val intent = Intent(context, RecorderService::class.java)
             .setAction(RecorderProtocol.ACTION_START)
             .putExtra(RecorderProtocol.EXTRA_CAR, car)
+            .putExtra(RecorderProtocol.EXTRA_CAR_ID, carId)
             .putExtra(RecorderProtocol.EXTRA_TRACK, track)
             .putExtra(RecorderProtocol.EXTRA_RACEBOX_ADDRESS, gnss.address)
             .putExtra(RecorderProtocol.EXTRA_RACEBOX_NAME, gnss.name)

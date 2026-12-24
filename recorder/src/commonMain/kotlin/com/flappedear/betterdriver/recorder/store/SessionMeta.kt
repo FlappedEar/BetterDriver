@@ -1,6 +1,7 @@
 package com.flappedear.betterdriver.recorder.store
 
 import com.flappedear.betterdriver.recorder.ChannelDef
+import com.flappedear.betterdriver.recorder.DriveSource
 import com.flappedear.betterdriver.recorder.Gate
 import com.flappedear.betterdriver.recorder.ImportOrigin
 import com.flappedear.betterdriver.recorder.Provenance
@@ -28,6 +29,7 @@ fun metaEntries(id: String, info: SessionInfo): Map<String, String> = buildMap {
     put("id", id)
     put("startUtcMillis", info.startUtcMillis.toString())
     put("car", info.car)
+    info.carId?.let { put("carId", it) }
     put("track", info.track)
     put("devices", info.devices.joinToString("\n"))
     info.startFinish?.let { g ->
@@ -39,6 +41,7 @@ fun metaEntries(id: String, info: SessionInfo): Map<String, String> = buildMap {
     }
     info.imported?.let { o ->
         put("imported.format", o.format)
+        put("imported.source", o.source.name)
         put("imported.file", o.fileName)
         if (o.receiver.isNotEmpty()) put("imported.receiver", o.receiver)
         o.sampleRateHz?.let { put("imported.sampleRateHz", it.toString()) }
@@ -71,14 +74,7 @@ fun metaFromEntries(p: Map<String, String>): SessionInfo {
         )
     }
     val devices = (p["devices"] ?: "").split("\n").filter { it.isNotEmpty() }
-    val imported = p["imported.format"]?.let {
-        ImportOrigin(
-            it,
-            p["imported.file"] ?: "",
-            p["imported.receiver"] ?: "",
-            p["imported.sampleRateHz"]?.toDoubleOrNull(),
-        )
-    }
+    val imported = importFromEntries(p)
     val n = (p["channels"] ?: "0").toInt()
     val channels = (0 until n).map { i ->
         val def = ChannelDef(
@@ -104,5 +100,17 @@ fun metaFromEntries(p: Map<String, String>): SessionInfo {
         startFinish = gate,
         channels = channels,
         imported = imported,
+        carId = p["carId"]?.takeIf { it.isNotBlank() },
     )
 }
+
+private fun importFromEntries(p: Map<String, String>): ImportOrigin? =
+    p["imported.format"]?.let {
+        ImportOrigin(
+            it,
+            p["imported.file"] ?: "",
+            p["imported.receiver"] ?: "",
+            p["imported.sampleRateHz"]?.toDoubleOrNull(),
+            DriveSource.entries.firstOrNull { source -> source.name == p["imported.source"] } ?: DriveSource.UNKNOWN,
+        )
+    }

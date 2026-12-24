@@ -211,6 +211,7 @@ class ReviewLibrary(base: String) {
         try {
             // A gap explained after an earlier exercise at the track is not proposed again (FBBD-419).
             val record = focusRecord(track.id, id, start, plan, corners, learning, focus.history(track.id))
+                .copy(trackRevision = track.revision, trackLayout = track.layout)
             if (focus.save(record)) {
                 logInfo("SessionFocus", "session focus of $id: ${record.targets.joinToString { it.name }}")
             }
@@ -324,9 +325,11 @@ class ReviewLibrary(base: String) {
      */
     // A session that cannot be read is left out, whatever the reason.
     @Suppress("TooGenericExceptionCaught")
-    private fun lineSessions(id: String, track: Track, saved: List<Track>): Sequence<LineSession> =
-        sessions().asSequence()
-            .filter { it.id != id }
+    private fun lineSessions(id: String, track: Track, saved: List<Track>): Sequence<LineSession> {
+        val listed = sessions()
+        val profile = listed.firstOrNull { it.id == id }?.info ?: return emptySequence()
+        return listed.asSequence()
+            .filter { it.id != id && profile.sharesReferenceWith(it.info) }
             .take(MaxScannedSessions)
             .mapNotNull { s ->
                 try {
@@ -341,6 +344,7 @@ class ReviewLibrary(base: String) {
                 }
             }
             .take(MaxLineSessions)
+    }
 
     /**
      * Session [id], reviewed as [reviewed], against the earlier sessions at its track, as Android's

@@ -293,6 +293,7 @@ private fun Drive(
                     // Only a fresh position names the session: a stale one could name last weekend's circuit.
                     track = tracks.here?.takeIf { it.fresh() }?.detection?.placeName.orEmpty(),
                     gnss,
+                    carId = active.car?.id,
                     phoneVideo = active.cameras.firstOrNull { it.model == EquipmentModel.PHONE_CAMERA }
                         ?.videoMode
                         ?.takeIf { prefs.cameraGranted() },
