@@ -33,7 +33,7 @@ import kotlin.test.assertTrue
  * pedal; the brake is on from 4 s to [Release].
  */
 class PedalMicrosTest {
-    private class Drive(
+    private data class Drive(
         /** The session's time at the lap's start. */
         val start: Long = 0,
         /** The throttle back on this long after the brake is off; negative: before it. */
