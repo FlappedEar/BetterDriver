@@ -200,6 +200,7 @@ data class CornerLine(
      * ([PushLapShare] of its fastest) through the window; null when it was not read.
      */
     val typical: LinePass? = null,
+    val stabilityPending: Boolean = false,
 )
 
 /** A session's fastest lap against the target pass through each corner of every lap at the track. */
@@ -266,7 +267,9 @@ internal fun lineOf(reader: LineReader, read: List<SessionLines>, thresholds: Li
         val w = reader.windows[k]
         // The target is a time driven twice (FBBD-177), as the coach's: the second fastest pass.
         val second = read.flatMap { it.fastest[k] }.sortedBy { it.seconds }.getOrNull(ConfirmingPasses - 1)
-        observations += own.wheels.getOrNull(k).orEmpty().observations(w.corner.id, second?.steering)
+        val wheels = own.wheels.getOrNull(k).orEmpty()
+        observations += wheels.observations(w.corner.id, second?.steering)
+        val pending = wheels.unresolved()
         val measured = reference.passes[k] ?: return@mapNotNull null
         val refPass = measured.copy(steering = measured.steering?.withUnwindObservation(second?.steering))
         val ahead = second != null && refPass.seconds - second.seconds >= thresholds.gainSeconds
@@ -275,13 +278,20 @@ internal fun lineOf(reader: LineReader, read: List<SessionLines>, thresholds: Li
         CornerLine(
             w.corner.id, w.corner.name, turnsLeft, w.window.startProgressMeters, w.window.endProgressMeters,
             refPass, target, max(0.0, refPass.seconds - target.seconds), reader.band(k, read.map { it.road[k] }),
-            if (ahead) advise(refPass, target, turnsLeft, reader.axis.lengthMeters, thresholds) else CornerAdvice(),
+            if (ahead) {
+                advise(refPass, target, turnsLeft, reader.axis.lengthMeters, thresholds).whileStable(pending)
+            } else {
+                CornerAdvice()
+            },
             own.fastest[k].firstOrNull()?.seconds,
             second,
-            cornerGear(gearbox, refPass.minimumSpeedKmh, refPass.apexRpm, read.flatMap { it.apexes[k] }),
+            if (pending) null else cornerGear(
+                gearbox, refPass.minimumSpeedKmh, refPass.apexRpm, read.flatMap { it.apexes[k] },
+            ),
             w.corner.startProgressMeters,
             w.corner.endProgressMeters,
             own.pace?.median?.getOrNull(k),
+            pending,
         )
     }
     return LineAnalysis(
@@ -428,12 +438,13 @@ internal class LineReader(
                 }
             }
         }
-        // Only the analysed recording contributes observations. Keep summaries, never all lap traces.
-        val wheels = if (reference != null && vehicleChannel(source.session, VehicleChannel.SteeringAngle) != null) {
+        // Keep only wheel summaries from the sessions under analysis. Never keep all lap traces.
+        val wheels = if (paceLimitSeconds != null && probe.hasWheel) {
             windows.indices.map { k ->
                 laps.indices.mapNotNull { i ->
                     val duration = seconds[k][i] ?: return@mapNotNull null
-                    pass(k, i, duration).steering?.let { LapWheel(laps[i].number, it) }
+                    val atPace = laps[i].durationSeconds <= paceLimitSeconds
+                    pass(k, i, duration).steering?.let { LapWheel(laps[i].number, it, atPace) }
                 }
             }
         } else {
@@ -467,9 +478,10 @@ fun advise(
     } else {
         null
     }
-    if (target.steering?.stabilityHold == true) return CornerAdvice()
-    if (reference.steering?.stabilityHold == true) {
-        val safe = target.steering?.let { steeringAdvice(reference.steering, it, null) }.orEmpty()
+    val wheel = reference.steering
+    val aim = target.steering
+    if (wheel?.stabilityHold == true || aim?.stabilityHold == true) {
+        val safe = if (wheel != null && aim != null) steeringAdvice(wheel, aim, null) else emptyList()
         return CornerAdvice(steering = safe)
     }
     val tighterBy = if (reference.apexOffsetMeters != null && target.apexOffsetMeters != null) {
@@ -622,6 +634,7 @@ private class LineProbe(private val session: TelemetrySession, private val axis:
 
     private val steering = vehicleChannel(session, VehicleChannel.SteeringAngle)
     private val motion = MotionProbe(session, steering)
+    val hasWheel: Boolean get() = steering != null
 
     private val throttle = session.channel(Aliases.THROTTLE)
     private val throttleFactor = when (throttleScale(session)) {

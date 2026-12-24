@@ -77,8 +77,9 @@ internal fun List<SteerSample>.wheelRate(run: IntRange): Double? =
         val b = this[i]
         val t = a.readingTime
         val u = b.readingTime
-        if (t != null && u != null && u - t in 1..MaxFrameGapUs && consecutive(a, b)) {
-            (b.angle() - a.angle()) * UsPerSecond / (u - t)
+        val dt = if (t != null && u != null) u - t else 0L
+        if (dt in 1..MaxFrameGapUs && consecutive(a, b)) {
+            (b.angle() - a.angle()) * UsPerSecond / dt
         } else {
             null
         }

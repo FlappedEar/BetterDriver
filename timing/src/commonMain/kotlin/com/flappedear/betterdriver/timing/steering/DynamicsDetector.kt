@@ -39,8 +39,9 @@ internal class DynamicsDetector(
         cause: PossibleCause = PossibleCause.Unknown,
     ): DynamicsEvent? {
         val first = samples[run.first]
-        val t = first.tMicros ?: return null
-        val last = samples[run.last].tMicros ?: return null
+        val t = first.tMicros
+        val last = samples[run.last].tMicros
+        if (t == null || last == null) return null
         val duration = last - t
         return DynamicsEvent(
             kind, phaseAt(first.along, apex), t, first.along, duration, intensity(duration, evidence),
@@ -97,12 +98,16 @@ internal class DynamicsDetector(
         val now = samples[first].tMicros ?: return false
         var i = first
         while (i > start && consecutive(samples[i - 1], samples[i])) {
+            val t = samples[i - 1].tMicros
+            if (t == null || now - t > EarlierUs) break
             i--
-            if (now - (samples[i].tMicros ?: now) > EarlierUs) break
-            val before = excess[i] ?: continue
-            if (high - before >= PushToleranceDeg && wheel[peak] - wheel[i] >= PushToleranceDeg) return true
         }
-        return false
+        // GNSS curvature is smoothed over ten metres. At an ordinary turn-in the wheel can lead it.
+        // Require an established, sustained lower load in this same bend before accepting a rise.
+        return runs(samples, i until first) { k ->
+            val before = excess[k]
+            before != null && high - before >= PushToleranceDeg && wheel[peak] - wheel[k] >= PushToleranceDeg
+        }.any { sustained(samples, it) }
     }
 
     /** Count distinct ease-and-reapply cycles in a continuous turn, including after peak lock. */
@@ -128,8 +133,10 @@ private fun SteerSample.excess(side: Double, model: SteeringModel): Double? {
 
 /** A GPS-derived or fused acceleration shares its source with curvature and never raises support. */
 private fun SteerSample.lateralAgrees(side: Double): Boolean {
-    val g = direct(MotionAxis.LeftG, MotionSource.Inertial) ?: return false
-    val speed = (speedKmh ?: return false) / KmhPerMps
-    val expected = speed * speed * (bendPerMeter ?: return false) / Gravity
+    val g = direct(MotionAxis.LeftG, MotionSource.Inertial)
+    val speed = speedKmh?.div(KmhPerMps)
+    val bend = bendPerMeter
+    if (g == null || speed == null || bend == null) return false
+    val expected = speed * speed * bend / Gravity
     return g * side >= MinResponseG && abs(g - expected) <= MinResponseG
 }

@@ -34,8 +34,8 @@ internal fun List<SteerSample>.pedals(at: Int): PedalEvidence {
     val now = p.tMicros ?: return PedalEvidence(null, null, PossibleCause.Unknown)
     var first = at
     while (first > 0 && consecutive(this[first - 1], this[first])) {
-        val time = this[first - 1].tMicros ?: break
-        if (now - time > HistoryUs) break
+        val time = this[first - 1].tMicros
+        if (time == null || now - time > HistoryUs) break
         first--
     }
     val prior = this[first].takeIf { now - (it.tMicros ?: now) >= MinHistoryUs }

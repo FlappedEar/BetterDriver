@@ -1,4 +1,4 @@
-name: FBBD-571 hosted observations
+name: FBBD-571 stability and hosted build
 on:
   push:
     branches: [codex/fbbd-571-corner-dynamics]
@@ -45,7 +45,7 @@ jobs:
                       if line.startswith("DYNAMICS_CORPUS "):
                           print(line)
                   for failure in suite.iter("failure"):
-                      print("JVM failure", name, failure.get("message", "")[:400], (failure.text or "")[:700])
+                      print("JVM failure", name, failure.get("message", "")[:1200], (failure.text or "")[:1500])
               print("JVM totals", module, totals)
           if expected - found:
               raise SystemExit("Missing or incomplete suites: " + str(sorted(expected - found)))

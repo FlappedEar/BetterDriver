@@ -66,13 +66,15 @@ private val WheelSpeeds = mapOf(
     "wheel_speed_rl" to MotionAxis.RearLeftKmh, "wheel_speed_rr" to MotionAxis.RearRightKmh,
 )
 
+private fun gravityScale(unit: String): Double? = when (unit) {
+    "g" -> 1.0
+    "m/s2", "m/s²" -> 1.0 / Gravity
+    else -> null
+}
+
 private fun inertialBinding(name: String, unit: String, measured: Boolean): MotionBinding? {
     val source = if (measured) MotionSource.Inertial else MotionSource.Derived
-    val scale = when (unit) {
-        "g" -> 1.0
-        "m/s2", "m/s²" -> 1.0 / Gravity
-        else -> null
-    }
+    val scale = gravityScale(unit)
     return when (name) {
         "yaw_rate_left" -> MotionBinding(MotionAxis.YawDps, source).takeIf { unit == "deg/s" }
         "gyro_z" -> MotionBinding(MotionAxis.DeviceZDps, source).takeIf { unit == "deg/s" }

@@ -242,11 +242,17 @@ class SteerCuesTest {
                 listOf(SessionLaps("earlier", tracedLaps(track, withWheel(sim.drive(earlier), earlier).asSequence()))),
             ),
         )
+        val steadyWheel = assertNotNull(reference.targets.first { it.corner == 2 }.steering)
+        assertFalse(steadyWheel.stabilityHold, "Ordinary turn-in must remain usable: $steadyWheel")
         val paces = listOf(slid, slid, steady, steady)
         val engine = CueEngine(track, CoachSettings(Verbosity.Full, learningLaps = 2), reference)
         val fixes = withWheel(sim.drive(paces), paces)
-        val cues = fixes.flatMap { engine.update(it).cues }
-        val cue = cues.first { it.kind == CueKind.Corner }
+        val updates = fixes.map { engine.update(it) }
+        val cues = updates.flatMap { it.cues }
+        val cue = assertNotNull(
+            cues.firstOrNull { it.kind == CueKind.Corner },
+            "Expected FR-S cue. Observed ${updates.flatMap { it.observations }.take(3)}",
+        )
         assertEquals(Advice.Steer(SteerAdvice.Less), cue.advice?.withPrecision(true), cue.text)
         assertTrue(cue.text.endsWith("front slid, slower in"), cue.text)
 

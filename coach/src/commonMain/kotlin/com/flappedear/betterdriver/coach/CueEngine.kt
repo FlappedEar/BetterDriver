@@ -913,7 +913,8 @@ class CueEngine(
         if (cue != null && cue.lap == laps.timer.lapNumber) saidOnLap++
         val skipped = skips.toList().also { skips.clear() }
         val recorded = observations.toList().also { observations.clear() }
-        return if (cue == null && results.isEmpty() && skipped.isEmpty() && recorded.isEmpty()) {
+        val silent = cue == null && results.isEmpty()
+        return if (silent && skipped.isEmpty() && recorded.isEmpty()) {
             CoachUpdate.None
         } else {
             CoachUpdate(listOfNotNull(cue), results, skipped, recorded)
@@ -1086,7 +1087,8 @@ class CueEngine(
         }
         val mayPraise = !cruising && settings.verbosity >= Verbosity.Focus && timedLaps >= learningLaps
         val b = book
-        if (mayPraise && !pass.stabilityHold && b != null && !praises.praised(pass.lap)) {
+        val eligible = mayPraise && !pass.stabilityHold
+        if (eligible && b != null && !praises.praised(pass.lap)) {
             praiseFor(b, pass, result, now, phrases, praises::bestYetSaid)?.let(praises::offer)
         }
         return result

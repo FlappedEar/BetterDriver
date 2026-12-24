@@ -335,7 +335,7 @@ fun linePlan(
                 roadLeft = c.road.map { edge(it.leftMeters, it.left, it.progressMeters) },
                 roadRight = c.road.map { edge(it.rightMeters, it.right, it.progressMeters) },
                 sessionBestSeconds = c.sessionBestSeconds,
-                brakeRoom = beyond?.let { b -> planBrakeRoom(b, c.segmentId) },
+                brakeRoom = beyond?.takeUnless { c.stabilityPending }?.let { b -> planBrakeRoom(b, c.segmentId) },
                 gear = c.gear?.let { g ->
                     PlanGear(
                         g.gear, g.from, g.apexKmh, g.higherLaps, g.laps, g.lowerExitKmh, g.higherExitKmh,

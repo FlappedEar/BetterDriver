@@ -84,6 +84,7 @@ data class DayCorner(
     /** Where the corner itself starts and ends inside the window (FBBD-518). */
     val cornerStartMeters: Double? = null,
     val cornerEndMeters: Double? = null,
+    val stabilityPending: Boolean = false,
 ) {
     val loss: DayLoss
         get() = when {
@@ -188,7 +189,9 @@ fun analyzeDay(
         ?: return null
     val laps = inOrder.map { (s, lines) -> dayLaps(s, lines.pace!!, pace) }
     val corners = line.corners.map { c ->
-        dayCorner(c, windows.indexOfFirst { it.corner.id == c.segmentId }, laps, axis.lengthMeters, thresholds)
+        val k = windows.indexOfFirst { it.corner.id == c.segmentId }
+        val pending = inOrder.flatMap { it.second.wheels.getOrNull(k).orEmpty() }.unresolved()
+        dayCorner(c.copy(stabilityPending = pending), k, laps, axis.lengthMeters, thresholds)
     }
     val atPace = laps.flatMap { l -> l.atPace.map { l.pace.lapSeconds[it] } }
     return DayAnalysis(
@@ -238,8 +241,8 @@ private fun dayCorner(
     val perLap = (typicalSeconds - c.target.seconds).takeIf { it >= thresholds.gainSeconds } ?: 0.0
     return DayCorner(
         c.segmentId, c.name, c.turnsLeft, c.startMeters, c.endMeters, c.target, c.reference, typical,
-        typicalSeconds, atPace.size, c.gainSeconds, perLap, c.advice,
-        if (perLap > 0.0 && typical != null) {
+        typicalSeconds, atPace.size, c.gainSeconds, perLap, if (c.stabilityPending) CornerAdvice() else c.advice,
+        if (perLap > 0.0 && typical != null && !c.stabilityPending) {
             advise(typical, c.target, c.turnsLeft, axisLengthMeters, thresholds)
         } else {
             CornerAdvice()
@@ -251,5 +254,6 @@ private fun dayCorner(
         },
         c.cornerStartMeters,
         c.cornerEndMeters,
+        c.stabilityPending,
     )
 }

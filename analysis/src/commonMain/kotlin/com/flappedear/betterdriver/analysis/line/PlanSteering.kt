@@ -11,7 +11,7 @@ internal fun LinePlan.withVerifiedSteering(): LinePlan = copy(corners = corners.
 
 private fun PlanCorner.withVerifiedSteering(): PlanCorner {
     val comparable = target.steering?.let { reference.steering?.pushDifference(it) } != null
-    val hold = reference.steering?.stabilityHold == true || target.steering?.stabilityHold == true
+    val hold = listOfNotNull(reference, target, confirming, typical).any { it.steering?.stabilityHold == true }
     val safeAdvice = if (hold) {
         PlanAdvice(steering = advice.steering.filter {
             it == SteerAdvice.Smoother || (it == SteerAdvice.Less && comparable)

@@ -1,9 +1,9 @@
 package com.flappedear.betterdriver.timing.steering
 
 /** One continuous group of completed releases followed by renewed lock. */
-internal data class Cycles(val start: Int, val end: Int, val count: Int)
+internal data class CorrectionCycles(val start: Int, val end: Int, val count: Int)
 
-internal fun correctionCycles(samples: List<SteerSample>, wheel: DoubleArray, range: IntRange): List<Cycles> =
+internal fun correctionCycles(samples: List<SteerSample>, wheel: DoubleArray, range: IntRange): List<CorrectionCycles> =
     runs(samples, range) { i ->
         val p = samples[i]
         wheel[i] > 0.0 && (p.tMicros == null || p.readingTime != null)
@@ -29,5 +29,5 @@ internal fun correctionCycles(samples: List<SteerSample>, wheel: DoubleArray, ra
                 low = i
             }
         }
-        first?.let { Cycles(it, last, count) }
+        first?.let { CorrectionCycles(it, last, count) }
     }

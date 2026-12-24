@@ -133,9 +133,7 @@ class CoachSession(
         }
         quiet = reason
         focusMoved(e, fix.tMicros)?.let(events::add)
-        for (observation in u.observations) {
-            events += CoachEvent(fix.tMicros, CoachEvents.DYNAMICS, observation.text())
-        }
+        u.observations.mapTo(events) { CoachEvent(fix.tMicros, CoachEvents.DYNAMICS, it.text()) }
         for (k in u.skipped) events += CoachEvent(k.tMicros, CoachEvents.SKIPPED, CoachEvents.skipText(k))
         for (r in u.results) {
             events += CoachEvent(r.tMicros, CoachEvents.RESULT, CoachEvents.resultText(r))

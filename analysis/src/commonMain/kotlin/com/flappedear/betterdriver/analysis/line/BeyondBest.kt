@@ -133,7 +133,10 @@ data class CornerPasses(
  */
 @Suppress("ReturnCount")
 fun beyondBest(corners: List<CornerPasses>): BeyondBest? {
-    val read = corners.mapNotNull { c -> passDynamics(c.target)?.let { c to it } }
+    val stable = corners.filter { c ->
+        c.target.steering?.stabilityHold != true && c.others.none { it.steering?.stabilityHold == true }
+    }
+    val read = stable.mapNotNull { c -> passDynamics(c.target)?.let { c to it } }
     val braking = read.filter { it.second.brakes }.sortedByDescending { it.second.peakBrakeG }
     val apex = read.sortedByDescending { it.second.apexG }
     if (braking.size < 2 || apex.size < 2) return null
@@ -164,7 +167,7 @@ fun beyondBest(corners: List<CornerPasses>): BeyondBest? {
  * fastest pass (where the fastest lap is the target, the second is the other opinion).
  */
 fun LineAnalysis.beyondBest(): BeyondBest? = beyondBest(
-    corners.map {
+    corners.filterNot { it.stabilityPending }.map {
         CornerPasses(it.segmentId, it.name, it.target, listOfNotNull(it.reference, it.confirming), it.gainSeconds)
     },
 )
@@ -174,7 +177,7 @@ fun LineAnalysis.beyondBest(): BeyondBest? = beyondBest(
  * is there on every lap, not on one.
  */
 fun DayAnalysis.beyondBest(): BeyondBest? = beyondBest(
-    corners.map {
+    corners.filterNot { it.stabilityPending }.map {
         CornerPasses(it.segmentId, it.name, it.target, listOfNotNull(it.bestLap, it.typical), it.bestLapGainSeconds)
     },
 )
