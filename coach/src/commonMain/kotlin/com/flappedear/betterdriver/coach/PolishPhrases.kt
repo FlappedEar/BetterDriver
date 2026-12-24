@@ -128,7 +128,7 @@ object PolishPhrases : PhraseBook {
             "Hamowanie ${abs(by).roundToInt()} m " + if (by >= 0) "później" else "wcześniej"
         is Advice.CarrySpeed -> "Apeks ${abs(by).roundToInt()} km/h " + if (by >= 0) "szybciej" else "wolniej"
         is Advice.Steer -> "Prostowanie ${abs(by).roundToInt()} m " + if (by >= 0) "wcześniej" else "później"
-        is Advice.Gear -> "Na " + GearOn.getOrElse(a.gear - 1) { "biegu ${a.gear}" }
+        is Advice.Gear -> "Na " + onGear(a.gear)
         is Advice.BrakeToThrottle -> "Gaz ${abs(by).roundToInt()} m " + if (by >= 0) "wcześniej" else "później"
     }
 
@@ -231,4 +231,6 @@ object PolishPhrases : PhraseBook {
 }
 
 /** The gears as "na dwójce" says them (FBBD-326). */
+internal fun onGear(gear: Int): String = GearOn.getOrElse(gear - 1) { "biegu $gear" }
+
 private val GearOn = listOf("jedynce", "dwójce", "trójce", "czwórce", "piątce", "szóstce")

@@ -1,0 +1,162 @@
+@file:Suppress("MagicNumber")
+
+package com.flappedear.betterdriver.coach
+
+import com.flappedear.betterdriver.recorder.Confidence
+import com.flappedear.betterdriver.recorder.RecorderEvent
+import com.flappedear.betterdriver.timing.gear.GearPull
+import com.flappedear.betterdriver.timing.gear.Gearbox
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** The review measures a cue by what it asked for: the gear, the way back to the throttle (FBBD-556). */
+class CueMeasureCardsTest {
+    private val corner = Corner(2, 480.0, 560.0, 152.0, 86.4, Turn.Right)
+
+    /** 24 m/s at 4800 rpm: third in [box]. */
+    private val before = CornerPass(2, 4, 480.0, 560.0, 152.0, 86.4, 8_800_000, pickupAt = 584.0, apexRpm = 4800.0)
+    private val after = before.copy(lap = 5, timeMicros = 9_000_000, pickupAt = 573.0, apexRpm = 6960.0)
+    private val box = Gearbox("probe", listOf(GearPull(2, 290.0, emptyList()), GearPull(3, 200.0, emptyList())), 7450.0)
+
+    @Suppress("LongParameterList") // Each test names only what differs.
+    private fun review(
+        advice: Advice,
+        pass: CornerPass = after,
+        also: Advice? = null,
+        polish: Boolean = false,
+        old: Boolean = false,
+        confidence: Confidence = Confidence.HIGH,
+    ): CueReview {
+        val cue = Cue(
+            5, 120_000_000L, 5, CueKind.Corner, "Test", 2, advice, before, also = also,
+            language = if (polish) CoachLanguage.Polish else CoachLanguage.English,
+        )
+        val result = CueResult(
+            133_000_000L, cue, pass, improved(cue, before, pass, box), before.timeMicros - pass.timeMicros, confidence,
+            outcome = outcomeOf(cue, before, pass, corner, confidence, box).takeUnless { old },
+        )
+        return CueReview.of(
+            listOf(
+                RecorderEvent(cue.tMicros, CoachEvents.CUE, CoachEvents.cueText(cue)),
+                RecorderEvent(result.tMicros, CoachEvents.RESULT, CoachEvents.resultText(result)),
+            ),
+        )
+    }
+
+    private fun CueReview.said(): Pair<String, String?> = cues.single().card().let { it.verdict to it.outcome }
+
+    @Test
+    fun gearCardDescribesGear() {
+        assertEquals("Done" to "In second gear, third before", review(Advice.Gear(2)).said())
+        assertEquals("Zrobione" to "Na dwójce, poprzednio na trójce", review(Advice.Gear(2), polish = true).said())
+        val third = after.copy(apexRpm = 4800.0)
+        assertEquals("Not done" to "In third gear, as before", review(Advice.Gear(2), third).said())
+        val pl = review(Advice.Gear(2), third, polish = true)
+        assertEquals("Nie zrobione" to "Na trójce, jak poprzednio", pl.said())
+    }
+
+    @Test
+    fun aGearNotKnownIsNoDataAndNoFailure() {
+        // No engine speed, and one that fits no gear (a shift).
+        for (rpm in listOf(null, 5_700.0)) {
+            val unknown = review(Advice.Gear(2), after.copy(apexRpm = rpm))
+            assertEquals("No data" to "Gear: no data", unknown.said(), "rpm $rpm")
+            assertEquals(0, unknown.judged)
+            assertFalse("done" in unknown.summary, unknown.summary)
+            val pl = review(Advice.Gear(2), after.copy(apexRpm = rpm), polish = true)
+            assertEquals("Brak danych" to "Bieg: brak danych", pl.said())
+        }
+    }
+
+    @Test
+    fun anOldSessionSaysOnlyWhatItLoggedOfTheGear() {
+        assertEquals("Done" to "In second gear or lower", review(Advice.Gear(2), old = true).said())
+        val pl = review(Advice.Gear(2), polish = true, old = true)
+        assertEquals("Zrobione" to "Na dwójce lub niższym biegu", pl.said())
+        // Not improved: another gear, or none read. The log does not say which.
+        val third = review(Advice.Gear(2), after.copy(apexRpm = 4800.0), old = true)
+        assertEquals("No data" to "Gear: no data", third.said())
+        assertEquals(0, third.judged)
+    }
+
+    @Test
+    fun exerciseCardDescribesThrottlePickup() {
+        val ask = Advice.BrakeToThrottle()
+        for (old in listOf(false, true)) {
+            assertEquals("Done" to "Back on throttle 11 m earlier than before", review(ask, old = old).said())
+            val pl = review(ask, polish = true, old = old)
+            assertEquals("Zrobione" to "Powrót na gaz 11 m wcześniej niż poprzednio", pl.said())
+            val later = after.copy(pickupAt = 590.0)
+            assertEquals("Not done" to "Back on throttle 6 m later than before", review(ask, later, old = old).said())
+            val same = after.copy(pickupAt = 584.0)
+            assertEquals(
+                "Nie zrobione" to "Powrót na gaz w tym samym miejscu co poprzednio",
+                review(ask, same, polish = true, old = old).said(),
+            )
+        }
+        // Not measured well enough for a number.
+        val vague = review(ask, confidence = Confidence.MEDIUM).said()
+        assertEquals("Done" to "Back on throttle earlier than before", vague)
+    }
+
+    @Test
+    fun aThrottleNotKnownIsNoDataAndNoFailure() {
+        for (old in listOf(false, true)) {
+            val unknown = review(Advice.BrakeToThrottle(), after.copy(pickupAt = null), old = old)
+            assertEquals("No data" to "Back on throttle: no data", unknown.said())
+            assertEquals(0, unknown.judged)
+            val pl = review(Advice.BrakeToThrottle(), after.copy(pickupAt = null), polish = true, old = old)
+            assertEquals("Brak danych" to "Powrót na gaz: brak danych", pl.said())
+        }
+    }
+
+    @Test
+    fun twoInOneCueAreEachMeasuredByTheirOwn() {
+        val brake = Advice.BrakeLater(10)
+        val braked = after.copy(brakeAt = 490.0)
+        assertEquals(
+            "Done" to "Braked 10 m later: done · In second gear, third before: done",
+            review(brake, braked, also = Advice.Gear(2)).said(),
+        )
+        assertEquals(
+            "Nie zrobione" to "Hamowanie 10 m później: zrobione · Na trójce, jak poprzednio: nie zrobione",
+            review(brake, braked.copy(apexRpm = 4800.0), also = Advice.Gear(2), polish = true).said(),
+        )
+        // The brake is known, the gear is not: the cue as a whole cannot be judged.
+        for (old in listOf(false, true)) {
+            val part = review(brake, braked.copy(apexRpm = null), also = Advice.Gear(2), old = old)
+            assertEquals("No data" to "Braked 10 m later: done · Gear: no data", part.said())
+            assertEquals(0, part.judged)
+        }
+        assertEquals(
+            "Done" to "In second gear, third before: done · Back on throttle 11 m earlier than before: done",
+            review(Advice.Gear(2), also = Advice.BrakeToThrottle()).said(),
+        )
+    }
+
+    /** No card about the gear or the throttle speaks of the brake point, or gives seconds to a move. */
+    @Test
+    fun noOtherMeasureStandsIn() {
+        val passes = listOf(after, after.copy(pickupAt = null, apexRpm = null), after.copy(brakeAt = 470.0))
+        val asks = listOf(Advice.Gear(2), Advice.BrakeToThrottle())
+        val cards = asks.flatMap { a -> passes.map { a to it } }.flatMap { (a, pass) ->
+            listOf(review(a, pass), review(a, pass, polish = true), review(a, pass, old = true))
+        }
+        assertEquals(18, cards.size)
+        for (outcome in cards.map { it.said().second.orEmpty() }) {
+            assertTrue(outcome.isNotBlank())
+            assertFalse("Hamowanie" in outcome || "Braked" in outcome, outcome)
+            assertFalse(Regex("""\d s\b""").containsMatchIn(outcome), outcome)
+        }
+    }
+
+    @Test
+    fun adviceThisBuildDoesNotKnowHasNoMeasure() {
+        val cue = Cue(5, 0, 5, CueKind.Corner, "Turn 2, something new", 2, null, before)
+        val result = CoachEvents.Result(5, after, true, -200_000, Confidence.HIGH)
+        val card = ReviewedCue(cue, result).card()
+        assertEquals("No data" to null, card.verdict to card.outcome)
+    }
+}

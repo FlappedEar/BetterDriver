@@ -283,7 +283,12 @@ object CoachEvents {
         append(" gain_us=").append(r.gainMicros)
         append(" after=").append(passText(r.after))
         append(" conf=").append(r.confidence.name)
-        r.outcome?.let { append(" move=").append(it.move.code).append(" problem=").append(it.problem.code) }
+        r.outcome?.let { o ->
+            append(" move=").append(o.move.code).append(" problem=").append(o.problem.code)
+            // The passes carry no engine speed: the gear cannot be worked out from the log (FBBD-556).
+            o.gearBefore?.let { append(" gear_before=").append(it) }
+            o.gear?.let { append(" gear=").append(it) }
+        }
     }
 
     /** A cue read back from its event; null if the text is not one. */
@@ -321,7 +326,8 @@ object CoachEvents {
      * A result read back: the cue's [seq], the pass after it, whether it improved, the gain, and how
      * far the pass after it can be trusted ([confidence], FBBD-177). Whether the cue was carried out,
      * where that could be told, and whether its problem was gone ([move], [problem], FBBD-532) are null
-     * in a result logged before.
+     * in a result logged before. [gear] and [gearBefore] (FBBD-556) as in [CueOutcome], null in one
+     * logged before too.
      */
     data class Result(
         val seq: Int,
@@ -331,6 +337,8 @@ object CoachEvents {
         val confidence: Confidence,
         val move: Move? = null,
         val problem: Problem? = null,
+        val gear: Int? = null,
+        val gearBefore: Int? = null,
     )
 
     fun parseResult(text: String): Result? = runCatching {
@@ -346,6 +354,8 @@ object CoachEvents {
             confidence = Confidence.parse(f["conf"]) ?: Confidence.MEDIUM,
             move = Move.parse(f["move"]),
             problem = Problem.parse(f["problem"]),
+            gear = f["gear"]?.toIntOrNull(),
+            gearBefore = f["gear_before"]?.toIntOrNull(),
         )
     }.getOrNull()
 

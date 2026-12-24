@@ -65,6 +65,24 @@ internal interface ReviewWords {
     /** "2 km/h under best", "over best"; null [under] for at best. */
     fun toBestSpeed(under: Boolean?, n: Int?): String
 
+    /**
+     * "In second gear, third before", "In third gear, as before"; null [before] when not known, null
+     * [gear] for "Gear: no data" (FBBD-556).
+     */
+    fun gear(gear: Int?, before: Int?): String
+
+    /** Of an old session that logged only that the gear asked for, or a lower one, was used. */
+    fun gearAtMost(gear: Int): String
+
+    /**
+     * Where he went back on throttle after the brake (FBBD-556): "Back on throttle 11 m earlier than
+     * before", without [n] "earlier than before"; null [earlier] for the same point.
+     */
+    fun backOnThrottle(earlier: Boolean?, n: Int?): String
+
+    /** "Back on throttle: no data". */
+    val throttleUnknown: String
+
     /** "before the cue", after "than" or "as". */
     val beforeCue: String
 
@@ -157,6 +175,23 @@ internal object EnglishReview : ReviewWords {
         true -> "${amount(n, "km/h")}under best"
         false -> "${amount(n, "km/h")}over best"
     }
+
+    override fun gear(gear: Int?, before: Int?) = when {
+        gear == null -> "Gear: no data"
+        before == null -> "In ${Phrases.gearWord(gear)} gear"
+        before == gear -> "In ${Phrases.gearWord(gear)} gear, as before"
+        else -> "In ${Phrases.gearWord(gear)} gear, ${Phrases.gearWord(before)} before"
+    }
+
+    override fun gearAtMost(gear: Int) = "In ${Phrases.gearWord(gear)} gear or lower"
+
+    override fun backOnThrottle(earlier: Boolean?, n: Int?) = "Back on throttle " + when (earlier) {
+        null -> same(true)
+        true -> "${amount(n, "m")}earlier than before"
+        false -> "${amount(n, "m")}later than before"
+    }
+
+    override val throttleUnknown = "Back on throttle: no data"
 
     override val beforeCue = "before the cue"
 
@@ -261,6 +296,23 @@ internal object PolishReview : ReviewWords {
         true -> "${amount(n, "km/h")}poniżej najlepszej"
         false -> "${amount(n, "km/h")}powyżej najlepszej"
     }
+
+    override fun gear(gear: Int?, before: Int?) = when {
+        gear == null -> "Bieg: brak danych"
+        before == null -> "Na ${onGear(gear)}"
+        before == gear -> "Na ${onGear(gear)}, jak poprzednio"
+        else -> "Na ${onGear(gear)}, poprzednio na ${onGear(before)}"
+    }
+
+    override fun gearAtMost(gear: Int) = "Na ${onGear(gear)} lub niższym biegu"
+
+    override fun backOnThrottle(earlier: Boolean?, n: Int?) = "Powrót na gaz " + when (earlier) {
+        null -> same(true)
+        true -> "${amount(n, "m")}wcześniej niż poprzednio"
+        false -> "${amount(n, "m")}później niż poprzednio"
+    }
+
+    override val throttleUnknown = "Powrót na gaz: brak danych"
 
     override val beforeCue = "przed wskazówką"
 

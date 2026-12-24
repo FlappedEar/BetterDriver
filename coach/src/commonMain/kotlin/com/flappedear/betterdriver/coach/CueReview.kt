@@ -33,6 +33,8 @@ data class ReviewedCue(val cue: Cue, val result: CoachEvents.Result?) {
         return when {
             r == null || before == null -> Move.NoData
             r.improved -> Move.Done
+            // The gear is logged, not worked out: the passes carry no engine speed (FBBD-556).
+            ask is Advice.Gear -> r.gear?.let { if (it <= ask.gear) Move.Done else Move.NotDone } ?: Move.NoData
             else -> moveOf(ask, before, r.after)
         }
     }
@@ -151,12 +153,13 @@ private fun ReviewedCue.cornerOutcome(words: ReviewWords): String? {
     val precise = cue.confidence.precise && r.confidence.precise
     val target = cue.target
     val advice = cue.advice
-    // The line, the throttle and two in one cue (FBBD-307) read as the coach line showed them (UI-173 A).
-    val asShown = advice is Advice.Line || advice is Advice.Throttle || advice is Advice.Steer
-    if (cue.also != null || asShown) {
-        return cue.asked.joinToString(" · ") { partChange(it, movedBy(it, before, r.after)?.takeIf { precise }, words) }
+    // Two in one cue (FBBD-307), and all but the brake and the apex speed, each by its own measure
+    // (FBBD-556); an advice this build does not know has none.
+    val entry = advice is Advice.BrakeLater || advice is Advice.BrakeEarlier || advice is Advice.CarrySpeed
+    if (cue.also != null || !entry) {
+        return cue.asked.takeIf { it.isNotEmpty() }?.joinToString(" · ") { partChange(it, before, r, precise, words) }
     }
-    val anchor = advice?.brakeAnchor(before)
+    val anchor = advice.brakeAnchor(before)
     return when {
         precise && advice is Advice.CarrySpeed && advice.goalKmh != null ->
             words.apex(r.after.minKmh.roundToInt()) + moved(r.after.minKmh - before.minKmh, NearKmh, false, words)
@@ -171,12 +174,40 @@ private fun ReviewedCue.cornerOutcome(words: ReviewWords): String? {
 }
 
 /**
- * One part of a cue: what it moved ("Throttle 4 m earlier"), or its words where there is no number,
- * with whether it was done. A single part with its number needs no more: the card's verdict says it.
+ * One part of a cue by its own measure: the gear ("In second gear, third before") and the throttle
+ * after the brake in their own sentences (FBBD-556), another as the coach line showed it (UI-173 A,
+ * "Throttle 4 m earlier"), or its words where there is no number. With whether it was done, unless the
+ * card's verdict says it or it already reads "no data".
  */
-private fun ReviewedCue.partChange(ask: Advice, by: Double?, words: ReviewWords): String {
-    val change = PhraseBook.of(cue.language).change(Moved(ask, by))
-    return if (by != null && cue.also == null) change else "$change: ${words.move(partMove(ask)).lowercase()}"
+private fun ReviewedCue.partChange(
+    ask: Advice,
+    before: CornerPass,
+    r: CoachEvents.Result,
+    precise: Boolean,
+    words: ReviewWords,
+): String {
+    val by = movedBy(ask, before, r.after)
+    val own = when (ask) {
+        // An old session logged only that he was in the gear, or a lower one.
+        is Advice.Gear ->
+            if (r.gear == null && r.improved) words.gearAtMost(ask.gear) else words.gear(r.gear, r.gearBefore)
+        is Advice.BrakeToThrottle -> by?.let { throttleChange(it, precise, words) } ?: words.throttleUnknown
+        else -> null
+    }
+    val change = own ?: PhraseBook.of(cue.language).change(Moved(ask, by?.takeIf { precise }))
+    val move = partMove(ask)
+    val told = if (own != null) cue.also == null || move == Move.NoData else cue.also == null && by != null && precise
+    return if (told) change else "$change: ${words.move(move).lowercase()}"
+}
+
+/**
+ * "Back on throttle 11 m earlier than before", [by] metres. The cue is about the time off both pedals,
+ * but the coach's passes do not measure it (the analysis does, after the session), and metres do not
+ * give it: so where the throttle came back, never seconds.
+ */
+private fun throttleChange(by: Double, precise: Boolean, words: ReviewWords): String {
+    val m = by.roundToInt()
+    return words.backOnThrottle(direction(m, NearMeters), abs(m).takeIf { precise })
 }
 
 /**

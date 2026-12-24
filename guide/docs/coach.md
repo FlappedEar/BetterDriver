@@ -79,6 +79,10 @@ what came of it on the next pass:
 
 - **Done**, **Not done** or **No data**: whether you did what the cue asked, with what changed, for
   example "Braked at 95 m, 10 m later than before". It has no colour, because it is not about time.
+  A gear cue shows the gear you were in ("In second gear, third before"), and **brake to throttle** how far
+  the return to throttle moved ("Back on throttle 11 m earlier than before"): in metres, because the coach
+  does not measure the time between the pedals corner by corner. When the engine speed or the throttle was
+  not read, the card says "no data".
 - The corner's time, twice: against the pass before the cue ("Corner 0.60 s faster than before the
   cue") and against the coach's target ("Corner 0.09 s faster than the target"). Green is faster, red is
   slower, whether the cue was done or not. Within 0.05 s it counts as no change.

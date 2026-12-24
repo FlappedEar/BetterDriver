@@ -57,12 +57,16 @@ data class AskOutcome(val advice: Advice, val move: Move, val problem: Problem)
  * A corner cue after the next pass: its [parts], the time gained against the pass it was said from
  * ([gainMicros]) and against the target ([toTargetMicros], null without one), positive when quicker.
  * [reliable]: the pass and the target are both measured well enough to say the target was beaten.
+ * For a cue that named a gear, [gear] is the one the pass was in at its slowest point and [gearBefore]
+ * the one before the cue (FBBD-556), null where the engine speed does not tell.
  */
 data class CueOutcome(
     val parts: List<AskOutcome>,
     val gainMicros: Long,
     val toTargetMicros: Long?,
     val reliable: Boolean,
+    val gear: Int? = null,
+    val gearBefore: Int? = null,
 ) {
     /** Every part done; not done as soon as one part is known not to be. */
     val move: Move
@@ -97,6 +101,7 @@ fun outcomeOf(
     gearbox: Gearbox? = null,
 ): CueOutcome {
     val target = cue.target
+    val asksGear = cue.asked.any { it is Advice.Gear }
     return CueOutcome(
         parts = cue.asked.map { a ->
             AskOutcome(
@@ -107,6 +112,8 @@ fun outcomeOf(
         gainMicros = before.timeMicros - after.timeMicros,
         toTargetMicros = target?.let { it.timeMicros - after.timeMicros },
         reliable = confidence.precise && target != null && confidenceOf(passDoubts(target)).precise,
+        gear = if (asksGear) gearOf(after, gearbox) else null,
+        gearBefore = if (asksGear) gearOf(before, gearbox) else null,
     )
 }
 
