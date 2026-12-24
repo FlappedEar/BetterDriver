@@ -5,14 +5,27 @@ private const val MinHistoryUs = 150_000L
 private const val BrakePct = 5.0
 private const val BrakeBar = 3.0
 private const val ThrottleStep = 15.0
+private const val MinThrottlePackets = 4
 private const val MovingKmh = 1.0
 private const val AccelerationG = 0.05
 
 /** A percentage and a pressure from the FR-S brake frame are the same piece of evidence. */
-private fun SteerSample.braking(): Boolean? {
-    val pct = direct(MotionAxis.BrakePct, MotionSource.Pedals)
-    val pressure = direct(MotionAxis.BrakeBar, MotionSource.Pedals)
-    return pct?.let { it >= BrakePct } ?: pressure?.let { it >= BrakeBar }
+private fun SteerSample.braking(): Pair<Boolean, Long>? {
+    val pct = direct(MotionAxis.BrakePct, MotionSource.Pedals)?.let { it >= BrakePct }
+    val pressure = direct(MotionAxis.BrakeBar, MotionSource.Pedals)?.let { it >= BrakeBar }
+    return when {
+        pct != null && pressure != null && pct != pressure -> null
+        pct != null -> packetTime(MotionAxis.BrakePct)?.let { pct to it }
+        pressure != null -> packetTime(MotionAxis.BrakeBar)?.let { pressure to it }
+        else -> null
+    }
+}
+
+/** At least two distinct packets, with no intervening change of state. */
+private fun List<SteerSample>.confirmedBrake(first: Int, at: Int): Boolean? {
+    val (state, time) = this[at].braking() ?: return null
+    val previous = (at - 1 downTo first).map { this[it].braking() }.firstOrNull { it?.second != time }
+    return previous?.takeIf { it.first == state && time - it.second in 1..MaxFrameGapUs }?.first
 }
 
 private fun SteerSample.throttle() = direct(MotionAxis.ThrottlePct, MotionSource.Pedals)
@@ -29,6 +42,18 @@ private fun SteerSample.previousChange(earlier: SteerSample?): Pair<Double?, Dou
     return throttleDelta to speedDelta
 }
 
+/** A noisy throttle packet at either end of the history must not name a lift or power context. */
+private fun List<SteerSample>.confirmedChange(first: Int, at: Int, delta: Double?): Double? {
+    if (delta == null || kotlin.math.abs(delta) < ThrottleStep) return delta
+    val axis = MotionAxis.ThrottlePct
+    val distinct = (first..at).map { this[it] }.distinctBy { it.packetTime(axis) }
+    val paired = distinct.size >= MinThrottlePackets
+    val prior = distinct.getOrNull(1)?.throttle()
+    val recent = distinct.getOrNull(distinct.lastIndex - 1)?.throttle()
+    val other = if (paired && prior != null && recent != null) recent - prior else 0.0
+    return delta.takeIf { it * other > 0.0 && kotlin.math.abs(other) >= ThrottleStep }
+}
+
 internal fun List<SteerSample>.pedals(at: Int): PedalEvidence {
     val p = this[at]
     val now = p.tMicros ?: return PedalEvidence(null, null, PossibleCause.Unknown)
@@ -40,10 +65,14 @@ internal fun List<SteerSample>.pedals(at: Int): PedalEvidence {
     }
     val prior = this[first].takeIf { now - (it.tMicros ?: now) >= MinHistoryUs }
     val (throttle, speed) = p.previousChange(prior)
-    val braking = p.braking()
-    val previousBrake = getOrNull(at - 1)?.takeIf { at > first }?.braking()
+    val braking = confirmedBrake(first, at)
     val acceleration = p.direct(MotionAxis.ForwardG, MotionSource.Inertial)
-    val cause = classifyPedals(braking?.takeIf { it == previousBrake }, throttle, speed, acceleration)
+    val verified = confirmedChange(first, at, throttle)
+    val cause = if (verified == null && throttle != null) {
+        PossibleCause.Unknown
+    } else {
+        classifyPedals(braking, verified, speed, acceleration)
+    }
     return PedalEvidence(throttle, speed, cause)
 }
 

@@ -192,6 +192,25 @@ class DynamicsDetectorTest {
     }
 
     @Test
+    fun `single throttle glitch and duplicate brake packet leave the context unknown`() {
+        val throttle = slide(1.0, PossibleCause.Lift).mapIndexed { i, p ->
+            val values = p.motion!!.readings.toMutableMap()
+            values[MotionAxis.ThrottlePct] = MotionReading(if (i == 12) 0.0 else 65.0, 0, MotionSource.Pedals)
+            p.copy(motion = MotionFrame(values))
+        }
+        val brake = slide(1.0, PossibleCause.Braking).mapIndexed { i, p ->
+            val values = p.motion!!.readings.toMutableMap()
+            values[MotionAxis.BrakeBar] = MotionReading(18.0, (i - 11) * 50_000L, MotionSource.Pedals)
+            p.copy(motion = MotionFrame(values))
+        }
+        for (samples in listOf(throttle, brake)) {
+            val result = assertNotNull(steeringPass(samples, true)).observations.single()
+            assertEquals(DynamicsKind.Oversteer, result.kind)
+            assertEquals(PossibleCause.Unknown, result.cause)
+        }
+    }
+
+    @Test
     fun `a device gyro needs consistent earlier scale and polarity in each direction`() {
         for (side in sides) {
             fun read(flipped: Boolean) = slide(side, PossibleCause.Braking).mapIndexed { i, point ->
