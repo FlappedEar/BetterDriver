@@ -40,6 +40,7 @@ import com.flappedear.betterdriver.timing.steering.MotionFrame
 import com.flappedear.betterdriver.timing.steering.SteerAdvice
 import com.flappedear.betterdriver.timing.steering.SteeringPass
 import com.flappedear.betterdriver.timing.steering.steeringAdvice
+import com.flappedear.betterdriver.timing.steering.withUnwindObservation
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -261,9 +262,10 @@ internal fun lineOf(reader: LineReader, read: List<SessionLines>, thresholds: Li
     val gearbox = fitGearbox(read.map { it.drive }.filter { it.isNotEmpty() })
     val corners = reader.windows.indices.mapNotNull { k ->
         val w = reader.windows[k]
-        val refPass = reference.passes[k] ?: return@mapNotNull null
+        val measured = reference.passes[k] ?: return@mapNotNull null
         // The target is a time driven twice (FBBD-177), as the coach's: the second fastest pass.
         val second = read.flatMap { it.fastest[k] }.sortedBy { it.seconds }.getOrNull(ConfirmingPasses - 1)
+        val refPass = measured.copy(steering = measured.steering?.withUnwindObservation(second?.steering))
         val ahead = second != null && refPass.seconds - second.seconds >= thresholds.gainSeconds
         val target = if (ahead) second!! else refPass
         val turnsLeft = reader.turnsLeft(k)
@@ -368,7 +370,9 @@ internal class LineReader(
                 measured.observation.brakingPointMeters, slowest?.progressMeters,
                 slowest?.value?.let { kmh(it, measured.speeds.unit) }, measured.observation.pickupMeters,
                 measured.observation.lineOffsetMeters, line, source.id,
-                steeringOf(line, turnsLeft(k), axis.lengthMeters, source.session.steeringModel),
+                steeringOf(
+                    line, turnsLeft(k), axis.lengthMeters, source.session.steeringModel, slowest?.progressMeters,
+                ),
                 apexRpm,
                 laps[i].startTelemetryTime,
             )
@@ -445,7 +449,11 @@ fun advise(
     } else {
         null
     }
-    if (reference.steering?.stabilityHold == true || target.steering?.stabilityHold == true) return CornerAdvice()
+    if (target.steering?.stabilityHold == true) return CornerAdvice()
+    if (reference.steering?.stabilityHold == true) {
+        val safe = target.steering?.let { steeringAdvice(reference.steering, it, null) }.orEmpty()
+        return CornerAdvice(steering = safe)
+    }
     val tighterBy = if (reference.apexOffsetMeters != null && target.apexOffsetMeters != null) {
         (target.apexOffsetMeters - reference.apexOffsetMeters) * if (turnsLeft) 1.0 else -1.0
     } else {

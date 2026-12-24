@@ -152,7 +152,9 @@ fun cornerAdvice(
     val steer = steerChange(pass, target, corner)
     val slid = SteerAdvice.Less in steer
     val smoother = Advice.Steer(SteerAdvice.Smoother).takeIf { SteerAdvice.Smoother in steer }
-    if (pass.stabilityHold || target.stabilityHold) return listOfNotNull(smoother?.takeIf(keep))
+    if (pass.stabilityHold || target.stabilityHold) {
+        return steer.take(1).map { Advice.Steer(it) }.filter(keep)
+    }
     val entry = (if (slid) Advice.Steer(SteerAdvice.Less) else advise(pass, target, corner))?.takeIf(keep)
     val apex = when {
         slid -> smoother

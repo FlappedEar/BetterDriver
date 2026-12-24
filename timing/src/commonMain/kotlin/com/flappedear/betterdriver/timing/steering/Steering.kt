@@ -106,9 +106,13 @@ data class SteeringPass(
     val pushDeg: Double?,
     /** Null for old passes and when no reliable calibration was available. */
     val model: SteeringModel? = null,
+    val observations: List<DynamicsEvent> = emptyList(),
+    val release: List<ReleasePoint> = emptyList(),
 ) {
     /** Suppress escalation even when the cause of the movement is unknown. */
-    val stabilityHold: Boolean get() = countersteer || corrections >= ExtraCorrections
+    val stabilityHold: Boolean
+        get() = countersteer || corrections >= ExtraCorrections ||
+            observations.any { it.kind != DynamicsKind.LateUnwind }
 }
 
 /**
@@ -128,6 +132,7 @@ fun steeringPass(
     samples: List<SteerSample>,
     left: Boolean,
     model: SteeringModel? = null,
+    apexAlong: Double? = null,
 ): SteeringPass? {
     if (samples.size < MinSamples) return null
     val side = if (left) 1.0 else -1.0
@@ -143,26 +148,8 @@ fun steeringPass(
     val lastFull = (peak until w.size).last { w[it] >= top * FullLockShare }
     val unwind = lastFull.takeIf { (lastFull until w.size).any { w[it] <= top * OpenShare } }
     val end = unwind ?: (w.size - 1)
-    var corrections = 0
-    var high = w[turnIn]
-    var low = Double.POSITIVE_INFINITY
-    var easing = false
-    for (i in turnIn..end) {
-        if (!easing) {
-            high = maxOf(high, w[i])
-            if (high - w[i] >= CorrectionDeg) {
-                easing = true
-                low = w[i]
-            }
-        } else {
-            low = min(low, w[i])
-            if (w[i] - low >= CorrectionDeg) {
-                corrections++
-                easing = false
-                high = w[i]
-            }
-        }
-    }
+    val limit = turnEnd(samples, side, turnIn)
+    val corrections = correctionCycles(samples, w, turnIn..limit).maxOfOrNull { it.count } ?: 0
     val countersteer = oppositeLock(samples, side, turnIn).isNotEmpty()
     val geometry = model?.takeIf { it.reliable }
     val push = geometry?.let { car ->
@@ -170,7 +157,7 @@ fun steeringPass(
             samples[i].bendPerMeter?.let { w[i] - wheelForBend(it * side, car.ratio, car.wheelbaseMeters) }
         }.average().takeIf { it.isFinite() }
     }
-    return SteeringPass(
+    val pass = SteeringPass(
         peakDeg = top,
         peakAt = samples[peak].along,
         turnInAt = samples[turnIn].along,
@@ -179,7 +166,10 @@ fun steeringPass(
         countersteer = countersteer,
         pushDeg = push,
         model = geometry,
+        release = samples.releaseTrace(unwind),
     )
+    val apex = apexAlong ?: pass.peakAt
+    return pass.copy(observations = DynamicsDetector(samples, side, apex, pass).observe())
 }
 
 /** What to do with the hands next time (FBBD-321), in the order it is driven. */
@@ -232,7 +222,7 @@ fun steeringAdvice(pass: SteeringPass, target: SteeringPass, tighterMeters: Doub
     // Oversteer remains a readable legacy cue code. Opposite lock alone cannot name a cause.
     return when {
         pass.countersteer || target.stabilityHold -> emptyList()
-        pass.stabilityHold -> listOfNotNull(smoother)
+        pass.stabilityHold -> listOfNotNull(wheel?.takeIf { it == SteerAdvice.Less }, smoother).take(1)
         else -> listOfNotNull(wheel, smoother, open)
     }
 }

@@ -7,6 +7,7 @@ import com.flappedear.betterdriver.timing.live.Lap
 import com.flappedear.betterdriver.timing.live.LapEvent
 import com.flappedear.betterdriver.timing.live.LapKind
 import com.flappedear.betterdriver.timing.steering.improvedSteering
+import com.flappedear.betterdriver.timing.steering.withUnwindObservation
 import com.flappedear.betterdriver.timing.track.Track
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -114,7 +115,12 @@ private const val KmhPerMps = 3.6
 private const val MicrosPerSecond = 1_000_000.0
 
 /** What one fix caused: cues to speak now, results of earlier cues and corner cues held back ([skipped]). */
-data class CoachUpdate(val cues: List<Cue>, val results: List<CueResult>, val skipped: List<CueSkip> = emptyList()) {
+data class CoachUpdate(
+    val cues: List<Cue>,
+    val results: List<CueResult>,
+    val skipped: List<CueSkip> = emptyList(),
+    val observations: List<DynamicsLog> = emptyList(),
+) {
     companion object {
         val None = CoachUpdate(emptyList(), emptyList())
     }
@@ -811,6 +817,7 @@ class CueEngine(
 
     /** Corner cues held back since the last update (FBBD-414). */
     private val skips = mutableListOf<CueSkip>()
+    private val observations = mutableListOf<DynamicsLog>()
 
     /** The out-lap's plan cue (UI-174 A) is still to be said: until it is, or the first lap ends. */
     private var planPending = true
@@ -903,10 +910,11 @@ class CueEngine(
         // A lap time said now is the last lap's.
         if (cue != null && cue.lap == laps.timer.lapNumber) saidOnLap++
         val skipped = skips.toList().also { skips.clear() }
-        return if (cue == null && results.isEmpty() && skipped.isEmpty()) {
+        val recorded = observations.toList().also { observations.clear() }
+        return if (cue == null && results.isEmpty() && skipped.isEmpty() && recorded.isEmpty()) {
             CoachUpdate.None
         } else {
-            CoachUpdate(listOfNotNull(cue), results, skipped)
+            CoachUpdate(listOfNotNull(cue), results, skipped, recorded)
         }
     }
 
@@ -1050,7 +1058,12 @@ class CueEngine(
         }
     }
 
-    private fun onPass(pass: CornerPass, now: Long): CueResult? {
+    private fun onPass(measured: CornerPass, now: Long): CueResult? {
+        // Use the pre-pass target, including when this pass will set a new best.
+        val wheel = measured.steering
+        val observed = wheel?.withUnwindObservation(book?.confirmed(measured.corner - 1)?.steering)
+        val pass = if (observed === wheel) measured else measured.copy(steering = observed)
+        observations += pass.dynamicsLog()
         // Leaving the pits (FBBD-520) is not race pace either: nothing is coached from or measured on it.
         val cruising = inLap.cruising || inLap.leavingPits
         book?.onPass(pass, cruising)
@@ -1366,7 +1379,7 @@ class CueEngine(
         // The last lap's pass, or when the last lap was cooled down there, the lap before's at race pace.
         val last = lastAtPace(b, i, lap)
         val target = b.confirmed(i)?.takeIf { it !== last }
-        if (last?.stabilityHold == true || target?.stabilityHold == true) return null
+        if (target?.stabilityHold == true || (last?.stabilityHold == true && exercise != null)) return null
         exercise?.advice?.let { return exerciseCue(b, corner, now, lap, last, it) }
         if (last == null || target == null || !mayCue(b, corner, lap)) return null
         val held = mutableListOf<CueSkip>()

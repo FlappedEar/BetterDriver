@@ -20,6 +20,7 @@ private const val MicrosPerMilli = 1_000L
 @Suppress("TooManyFunctions") // One writer and one reader per kind of event.
 object CoachEvents {
     /** A cue was spoken; its event time is when the coach asked for it. */
+    const val DYNAMICS = "coach_dynamics"
     const val CUE = "coach_cue"
 
     /** The pass right after a corner cue. */

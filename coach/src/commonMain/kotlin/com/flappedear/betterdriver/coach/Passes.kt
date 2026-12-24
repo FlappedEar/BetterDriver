@@ -298,7 +298,7 @@ class PassMeter(
             apexOffsetMeters = inside[apex].reading.offsetMeters,
             pickupAt = pickup(pickupFrom(brake, apex)),
             apexMicros = timeTo(before, after, corner.apexAt)?.let { (it - t0).roundToLong() },
-            steering = steering(),
+            steering = steering(inside[apex].along),
             apexRpm = inside[apex].reading.rpm,
         )
     }
@@ -308,7 +308,7 @@ class PassMeter(
      * bend of the car's own path there; null at a corner without a turn or without the wheel.
      */
     @Suppress("ReturnCount")
-    private fun steering(): SteeringPass? {
+    private fun steering(apex: Double): SteeringPass? {
         if (corner.turn == Turn.Straight) return null
         // From a little before braking: earlier in the window the wheel may still be leaving the corner before.
         val from = corner.brakeAt - SteerBeforeBrakeMeters
@@ -327,7 +327,7 @@ class PassMeter(
             )
         }
         val model = read.first().reading.steeringModel?.takeIf { m -> read.all { it.reading.steeringModel == m } }
-        return steeringPass(samples, corner.turn == Turn.Left, model)
+        return steeringPass(samples, corner.turn == Turn.Left, model, apex)
     }
 
     /**

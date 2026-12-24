@@ -20,6 +20,7 @@ internal fun steeringOf(
     turnsLeft: Boolean,
     length: Double,
     model: SteeringModel? = null,
+    apexMeters: Double? = null,
 ): SteeringPass? {
     val points = line.filter { it.steerDeg != null }
     if (points.size < 2) return null
@@ -41,7 +42,8 @@ internal fun steeringOf(
             speedKmh = p.speedKmh, motion = p.motion,
         )
     }
-    return steeringPass(samples, turnsLeft, model)
+    val apex = apexMeters?.let { if (it < start && length > 0) it + length else it }
+    return steeringPass(samples, turnsLeft, model, apex)
 }
 
 /** The car's steering angle comes at about 50 Hz; a longer gap than this is the adapter losing it (FBBD-321). */
