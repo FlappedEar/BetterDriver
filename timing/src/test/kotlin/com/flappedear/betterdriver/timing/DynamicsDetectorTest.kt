@@ -129,6 +129,27 @@ class DynamicsDetectorTest {
     }
 
     @Test
+    fun `independent course crosses zero and wheel speeds supply context without declaring the driven axle`() {
+        fun read(origin: MotionSource) = slide(1.0, PossibleCause.Lift).map { point ->
+            val values = point.motion!!.readings.toMutableMap()
+            values.remove(MotionAxis.YawDps)
+            values[MotionAxis.BodyDeg] = MotionReading(3.0, 0, MotionSource.Inertial)
+            values[MotionAxis.CourseDeg] = MotionReading(357.0, 0, origin)
+            values[MotionAxis.FrontLeftKmh] = MotionReading(70.0, 0, MotionSource.WheelSpeeds)
+            values[MotionAxis.FrontRightKmh] = MotionReading(72.0, 0, MotionSource.WheelSpeeds)
+            values[MotionAxis.RearLeftKmh] = MotionReading(73.0, 0, MotionSource.WheelSpeeds)
+            values[MotionAxis.RearRightKmh] = MotionReading(75.0, 0, MotionSource.WheelSpeeds)
+            point.copy(motion = MotionFrame(values))
+        }
+        val body = assertNotNull(steeringPass(read(MotionSource.Navigation), true)).observations.single()
+        assertEquals(6.0, body.evidence.bodyCourseDeg)
+        assertEquals(3.0, body.evidence.rearFrontKmh)
+        assertEquals(PossibleCause.Lift, body.cause)
+        val duplicate = assertNotNull(steeringPass(read(MotionSource.Inertial), true)).observations.single()
+        assertEquals(DynamicsKind.OppositeLock, duplicate.kind)
+    }
+
+    @Test
     fun `two corrections late opening and opposite lock yield at most one proposal`() {
         fun read(open: Int, edits: Boolean) = assertNotNull(steeringPass(List(41) { i ->
             val wheel = when {

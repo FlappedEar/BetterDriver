@@ -818,6 +818,8 @@ class CueEngine(
     /** Corner cues held back since the last update (FBBD-414). */
     private val skips = mutableListOf<CueSkip>()
     private val observations = mutableListOf<DynamicsLog>()
+    private val stability = StabilityGuard()
+    internal val stabilityPending: Boolean get() = stability.active
 
     /** The out-lap's plan cue (UI-174 A) is still to be said: until it is, or the first lap ends. */
     private var planPending = true
@@ -1066,6 +1068,7 @@ class CueEngine(
         observations += pass.dynamicsLog()
         // Leaving the pits (FBBD-520) is not race pace either: nothing is coached from or measured on it.
         val cruising = inLap.cruising || inLap.leavingPits
+        stability.observe(pass, cruising)
         book?.onPass(pass, cruising)
         // Back at race pace after a lift for traffic: coached again from the next corner (FBBD-252).
         inLap.onCornerPass(pass.timeMicros, book?.targets?.getOrNull(pass.corner - 1)?.timeMicros)
@@ -1083,7 +1086,7 @@ class CueEngine(
         }
         val mayPraise = !cruising && settings.verbosity >= Verbosity.Focus && timedLaps >= learningLaps
         val b = book
-        if (mayPraise && b != null && !praises.praised(pass.lap)) {
+        if (mayPraise && !pass.stabilityHold && b != null && !praises.praised(pass.lap)) {
             praiseFor(b, pass, result, now, phrases, praises::bestYetSaid)?.let(praises::offer)
         }
         return result
@@ -1379,7 +1382,7 @@ class CueEngine(
         // The last lap's pass, or when the last lap was cooled down there, the lap before's at race pace.
         val last = lastAtPace(b, i, lap)
         val target = b.confirmed(i)?.takeIf { it !== last }
-        if (target?.stabilityHold == true || (last?.stabilityHold == true && exercise != null)) return null
+        if (target?.stabilityHold == true || !stability.allows(corner.number, last, exercise != null)) return null
         exercise?.advice?.let { return exerciseCue(b, corner, now, lap, last, it) }
         if (last == null || target == null || !mayCue(b, corner, lap)) return null
         val held = mutableListOf<CueSkip>()

@@ -85,7 +85,11 @@ data class SteerSample(
     val motion: MotionFrame? = null,
 ) {
     internal val readingTime: Long?
-        get() = if (motion == null) wheelMicros else motion[MotionAxis.WheelDeg]?.let { tMicros?.minus(it.ageUs) }
+        get() = if (motion == null) {
+            wheelMicros
+        } else {
+            motion[MotionAxis.WheelDeg]?.takeIf { it.source == MotionSource.Wheel }?.let { tMicros?.minus(it.ageUs) }
+        }
 }
 
 /** How the hands drove one pass; distances are metres along, as its samples were. */
@@ -108,6 +112,7 @@ data class SteeringPass(
     val model: SteeringModel? = null,
     val observations: List<DynamicsEvent> = emptyList(),
     val release: List<ReleasePoint> = emptyList(),
+    val continuous: Boolean = false,
 ) {
     /** Suppress escalation even when the cause of the movement is unknown. */
     val stabilityHold: Boolean
@@ -148,9 +153,12 @@ fun steeringPass(
     val lastFull = (peak until w.size).last { w[it] >= top * FullLockShare }
     val unwind = lastFull.takeIf { (lastFull until w.size).any { w[it] <= top * OpenShare } }
     val end = unwind ?: (w.size - 1)
-    val limit = turnEnd(samples, side, turnIn)
-    val corrections = correctionCycles(samples, w, turnIn..limit).maxOfOrNull { it.count } ?: 0
-    val countersteer = oppositeLock(samples, side, turnIn).isNotEmpty()
+    // The largest lock can come after the first recovery. Search from the first held turn.
+    val first = runs(samples, 0..turnIn) { w[it] >= top * TurnInShare }
+        .firstOrNull { sustained(samples, it) }?.first ?: turnIn
+    val limit = turnEnd(samples, side, first)
+    val corrections = correctionCycles(samples, w, first..limit).maxOfOrNull { it.count } ?: 0
+    val countersteer = oppositeLock(samples, side, first).isNotEmpty()
     val geometry = model?.takeIf { it.reliable }
     val push = geometry?.let { car ->
         (turnIn..end).filter { w[it] >= top * FullLockShare }.mapNotNull { i ->
@@ -167,9 +175,10 @@ fun steeringPass(
         pushDeg = push,
         model = geometry,
         release = samples.releaseTrace(unwind),
+        continuous = samples.continuousWheel(first..limit),
     )
     val apex = apexAlong ?: pass.peakAt
-    return pass.copy(observations = DynamicsDetector(samples, side, apex, pass).observe())
+    return pass.copy(observations = DynamicsDetector(samples, side, apex, pass, first).observe())
 }
 
 /** What to do with the hands next time (FBBD-321), in the order it is driven. */
@@ -237,7 +246,7 @@ fun improvedSteering(advice: SteerAdvice, before: SteeringPass, after: SteeringP
     SteerAdvice.Smoother -> after.corrections < before.corrections
     is SteerAdvice.OpenEarlier -> before.unwindAt != null && after.unwindAt != null &&
         before.unwindAt - after.unwindAt >= advice.meters / 2.0
-    SteerAdvice.Oversteer -> !after.countersteer
+    SteerAdvice.Oversteer -> false // Legacy voice code. The wheel alone cannot verify a pedal change.
 }
 
 /**

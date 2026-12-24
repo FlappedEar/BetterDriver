@@ -129,6 +129,6 @@ class SteeringTest {
         assertEquals(listOf<SteerAdvice>(SteerAdvice.Smoother), steeringAdvice(sawing, target, null))
         val caught = assertNotNull(pass(unwind = 100, extra = { m -> if (m in 92..96) -100.0 else 0.0 }))
         assertFalse(SteerAdvice.Oversteer in steeringAdvice(caught, target, null))
-        assertTrue(improvedSteering(SteerAdvice.Oversteer, caught, target))
+        assertFalse(improvedSteering(SteerAdvice.Oversteer, caught, target))
     }
 }

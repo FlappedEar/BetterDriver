@@ -5,6 +5,7 @@ import com.flappedear.betterdriver.recorder.SampleSet
 import com.flappedear.betterdriver.timing.steering.MotionAxis
 import com.flappedear.betterdriver.timing.steering.MotionFrame
 import com.flappedear.betterdriver.timing.steering.MotionReading
+import com.flappedear.betterdriver.timing.steering.MotionSource
 import com.flappedear.betterdriver.timing.steering.motionBinding
 
 /** One instance per recording. Retain the source time even when several fixes see the same packet. */
@@ -34,4 +35,15 @@ internal class MotionReader(channels: Collection<ChannelDef>, pedal: Int?, steer
         }
         return MotionFrame(values)
     }
+}
+
+/** SimSession.fix supplies a synchronous wheel, RPM and throttle directly, outside the recorder reader. */
+internal fun PassReading.syncedMotion(): MotionFrame? {
+    if (motion != null || steerDeg == null) return motion
+    val values = mutableMapOf(MotionAxis.WheelDeg to MotionReading(steerDeg, 0L, MotionSource.Wheel))
+    throttlePct?.takeIf { it.isFinite() }?.let {
+        values[MotionAxis.ThrottlePct] = MotionReading(it, 0L, MotionSource.Pedals)
+    }
+    rpm?.takeIf { it.isFinite() }?.let { values[MotionAxis.Rpm] = MotionReading(it, 0L, MotionSource.Transmission) }
+    return MotionFrame(values)
 }

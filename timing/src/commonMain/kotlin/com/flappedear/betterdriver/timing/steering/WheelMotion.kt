@@ -78,6 +78,19 @@ internal fun oppositeLock(samples: List<SteerSample>, side: Double, first: Int):
         val p = samples[it]
         val angle = if (p.motion == null) p.wheelDeg else p.motion[MotionAxis.WheelDeg]?.value
         angle != null && angle * side <= -CountersteerDeg
+    }.filter { sustained(samples, it) && stillTurning(samples, side, it) }
+}
+
+internal fun List<SteerSample>.continuousWheel(range: IntRange): Boolean =
+    !range.isEmpty() && this[range.first].tMicros != null && sustained(this, range) &&
+        range.all { i -> this[i].readingTime != null && (i == range.first || consecutive(this[i - 1], this[i])) }
+
+/** An unrelated steering movement far down the straight does not belong to this corner. */
+private fun stillTurning(samples: List<SteerSample>, side: Double, run: IntRange): Boolean {
+    if (samples.none { it.bendPerMeter != null }) return true
+    val first = samples[run.first].along
+    return (0..run.last).any { i ->
+        val s = samples[i]
+        first - s.along <= NextBendMeters && (s.bendPerMeter ?: 0.0) * side >= ReversalBend
     }
-        .filter { sustained(samples, it) }
 }

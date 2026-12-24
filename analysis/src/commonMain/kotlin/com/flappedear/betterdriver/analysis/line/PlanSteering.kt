@@ -13,7 +13,9 @@ private fun PlanCorner.withVerifiedSteering(): PlanCorner {
     val comparable = target.steering?.let { reference.steering?.pushDifference(it) } != null
     val hold = reference.steering?.stabilityHold == true || target.steering?.stabilityHold == true
     val safeAdvice = if (hold) {
-        PlanAdvice(steering = advice.steering.filter { it == SteerAdvice.Smoother })
+        PlanAdvice(steering = advice.steering.filter {
+            it == SteerAdvice.Smoother || (it == SteerAdvice.Less && comparable)
+        }.take(1))
     } else {
         advice.copy(steering = advice.steering.filterNot {
             it == SteerAdvice.Oversteer || (!comparable && it == SteerAdvice.Less)

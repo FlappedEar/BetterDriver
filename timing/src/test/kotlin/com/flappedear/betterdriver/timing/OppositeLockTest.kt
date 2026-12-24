@@ -34,6 +34,14 @@ class OppositeLockTest {
     }
 
     @Test
+    fun `an entry recovery before maximum lock counts but steering on the next straight does not`() {
+        val early = trace(1.0, 12..15).mapIndexed { i, p -> if (i > 17) p.copy(wheelDeg = 95.0) else p }
+        assertTrue(assertNotNull(steeringPass(early, true)).countersteer)
+        val straight = trace(1.0, 18..22).mapIndexed { i, p -> if (i > 9) p.copy(bendPerMeter = 0.0) else p }
+        assertFalse(assertNotNull(steeringPass(straight, true)).countersteer)
+    }
+
+    @Test
     fun `one held reading and a dropout do not establish duration`() {
         val samples = trace(1.0, 12..15)
         val held = samples.map { it.copy(wheelMicros = 600_000L) }

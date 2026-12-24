@@ -304,7 +304,7 @@ class CoachRun(
             voice.say(text, Sound(ask))
         }
         for (e in out.events) report(e.tMicros, e.kind, e.text)
-        model?.fix(fix, voiceFree = !voice.speaking)
+        model?.fix(fix, voiceFree = !voice.speaking && !c.stabilityPending)
         // At most one cue per fix; its sound start is logged against its number (FBBD-183).
         asked?.seq = out.events.firstOrNull { it.kind == CoachEvents.CUE }
             ?.let { CoachEvents.parseCue(it.tMicros, it.text)?.seq }

@@ -16,8 +16,8 @@ internal class DynamicsDetector(
     private val side: Double,
     private val apex: Double,
     private val pass: SteeringPass,
+    private val start: Int,
 ) {
-    private val start = samples.indexOfFirst { it.along >= pass.turnInAt }.coerceAtLeast(0)
     private val end = turnEnd(samples, side, start)
     private val wheel = cleanWheel(samples, side)
 

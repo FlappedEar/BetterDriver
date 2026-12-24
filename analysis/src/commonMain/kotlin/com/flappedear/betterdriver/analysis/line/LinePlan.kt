@@ -348,7 +348,7 @@ fun linePlan(
             )
         },
         gearbox = line.gearbox,
-    )
+    ).withVerifiedSteering()
 }
 
 /** The gear [pass] was in at its slowest point (FBBD-518); null without a gearbox or the engine speed there. */

@@ -323,7 +323,7 @@ class PassMeter(
         val samples = read.mapIndexed { i, sample ->
             SteerSample(
                 sample.along, sample.reading.steerDeg!!, bends[i], sample.tMicros,
-                speedKmh = sample.kmh.takeIf { sample.measured }, motion = sample.reading.motion,
+                speedKmh = sample.kmh.takeIf { sample.measured }, motion = sample.reading.syncedMotion(),
             )
         }
         val model = read.first().reading.steeringModel?.takeIf { m -> read.all { it.reading.steeringModel == m } }

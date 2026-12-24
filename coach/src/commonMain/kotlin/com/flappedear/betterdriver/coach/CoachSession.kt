@@ -64,6 +64,8 @@ class CoachSession(
             )
         }
 
+    internal val stabilityPending: Boolean get() = engine?.stabilityPending == true
+
     /** The coach line follows the language the cues are said in (FBBD-245). */
     private val lines = CoachLines(PhraseBook.of(settings.language))
 
