@@ -16,7 +16,10 @@ object PhoneGnssChannels {
     /** The phone's estimate of the position's accuracy, the radius of 68 % confidence. */
     val ACCURACY = ChannelDef(710, "phone_gps_accuracy", "m", SOURCE, 1, Provenance.MEASURED_GPS)
 
-    val ALL = GNSS + ACCURACY
+    /** Delay from measurement to delivery. A rejected timestamp never supplies a position. */
+    val AGE = ChannelDef(711, "phone_gps_age", "ms", SOURCE, 3, Provenance.MEASURED_GPS)
+
+    val ALL = GNSS + ACCURACY + AGE
 }
 
 /** One position as the phone reports it, without Android or iOS types, so it can be checked off the phone. */
@@ -51,17 +54,30 @@ fun phoneFixSet(tMicros: Long, fix: PhoneFix): SampleSet = SampleSet(
 /**
  * The time on the recorder's clock a position was measured at: [nowMicros] (delivery) less its age,
  * the boot clock now ([bootNanos]) less the boot time Android stamped it with ([fixBootNanos]). A
- * negative or implausible age (over [MaxAgeMicros]) means the stamp cannot be trusted: delivery time.
+ * future or missing boot stamp is rejected before rounding to microseconds.
  */
-fun phoneFixMicros(nowMicros: Long, bootNanos: Long, fixBootNanos: Long): Long =
-    phoneFixMicrosByAge(nowMicros, (bootNanos - fixBootNanos) / NanosPerMicro)
+fun phoneFixMicros(nowMicros: Long, bootNanos: Long, fixBootNanos: Long): Long? {
+    if (fixBootNanos !in 1..bootNanos || bootNanos - fixBootNanos > MaxAgeMicros * NanosPerMicro) return null
+    val age = bootNanos - fixBootNanos
+    // Round up so even a sub-microsecond pre-START measurement stays outside the session.
+    return phoneFixMicrosByAge(nowMicros, (age + NanosPerMicro - 1) / NanosPerMicro)
+}
 
 /**
  * As [phoneFixMicros] for a position [ageMicros] old at [nowMicros]; iOS gives a position's age from
- * its timestamp. A negative or implausible age means delivery time.
+ * its timestamp. Reject clock disagreement, stale data and measurements taken before START.
  */
-fun phoneFixMicrosByAge(nowMicros: Long, ageMicros: Long): Long =
-    if (ageMicros in 0..MaxAgeMicros) nowMicros - ageMicros else nowMicros
+fun phoneFixMicrosByAge(nowMicros: Long, ageMicros: Long): Long? =
+    if (ageMicros in 0..minOf(nowMicros, MaxAgeMicros)) nowMicros - ageMicros else null
+
+/** Keep delivery delay alongside the phone's UTC timestamp and horizontal accuracy. */
+fun measuredPhoneFix(tMicros: Long, nowMicros: Long, fix: PhoneFix): SampleSet {
+    val set = phoneFixSet(tMicros, fix)
+    val age = ChannelValue(PhoneGnssChannels.AGE.id, (nowMicros - tMicros) / MicrosPerMillis)
+    return SampleSet(tMicros, set.values + age)
+}
+
+private const val MicrosPerMillis = 1_000.0
 
 private const val NanosPerMicro = 1_000L
 

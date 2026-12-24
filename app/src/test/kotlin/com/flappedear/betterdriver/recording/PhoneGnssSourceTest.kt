@@ -10,6 +10,7 @@ import com.flappedear.betterdriver.recorder.phoneFixSet
 import com.flappedear.betterdriver.setup.Equipment
 import com.flappedear.betterdriver.setup.EquipmentModel
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -49,9 +50,9 @@ class PhoneGnssSourceTest {
         val boot = 900_000_000_000L
         // Measured 300 ms before delivery.
         assertEquals(59_700_000L, phoneFixMicros(now, boot, boot - 300_000_000L))
-        // A stamp in the future, or older than 2 s: the delivery time.
-        assertEquals(now, phoneFixMicros(now, boot, boot + 1_000_000L))
-        assertEquals(now, phoneFixMicros(now, boot, boot - 5_000_000_000L))
+        assertNull(phoneFixMicros(now, boot, boot + 1_000_000L))
+        assertNull(phoneFixMicros(now, boot, boot - 5_000_000_000L))
+        assertNull(phoneFixMicros(250_000, boot, boot - 300_000_000L))
     }
 
     @Test

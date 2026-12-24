@@ -76,7 +76,7 @@ final class RaceBoxLinkTests: XCTestCase {
 
 /// The phone's GPS on iPhone (FBBD-332): positions become the same sets as on Android.
 final class PhoneGpsLinkTests: XCTestCase {
-    func testAPositionIsStampedWhenMeasured() {
+    func testAPositionIsStampedWhenMeasured() throws {
         let now = Date(timeIntervalSince1970: 1_790_000_000)
         let location = CLLocation(
             coordinate: CLLocationCoordinate2D(latitude: 50.1, longitude: 19.9),
@@ -87,12 +87,16 @@ final class PhoneGpsLinkTests: XCTestCase {
             speed: 25,
             timestamp: now.addingTimeInterval(-0.3)
         )
-        let set = PhoneGpsLink.sampleSet(location, nowMicros: 60_000_000, now: now)
+        XCTAssertNil(PhoneGpsLink.sampleSet(location, nowMicros: 250_000, now: now))
+        XCTAssertNil(PhoneGpsLink.sampleSet(location, nowMicros: 60_000_000, now: now.addingTimeInterval(5)))
+        XCTAssertNil(PhoneGpsLink.sampleSet(location, nowMicros: 60_000_000, now: now.addingTimeInterval(-1)))
+        let set = try XCTUnwrap(PhoneGpsLink.sampleSet(location, nowMicros: 60_000_000, now: now))
         XCTAssertEqual(set.tMicros, 59_700_000)
         let values = Dictionary(uniqueKeysWithValues: set.values.map { ($0.channelId, $0.value) })
         XCTAssertEqual(values[GnssChannels.shared.LAT.id], 50.1)
         XCTAssertEqual(values[GnssChannels.shared.SPEED_KMH.id] ?? 0, 90, accuracy: 1e-9)
         XCTAssertEqual(values[PhoneGnssChannels.shared.ACCURACY.id], 3.5)
+        XCTAssertEqual(values[PhoneGnssChannels.shared.AGE.id], 300)
         XCTAssertNil(values[GnssChannels.shared.SATS.id])
     }
 

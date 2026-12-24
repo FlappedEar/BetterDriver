@@ -18,7 +18,7 @@ import com.flappedear.betterdriver.recorder.PhoneGnssChannels
 import com.flappedear.betterdriver.recorder.Provenance
 import com.flappedear.betterdriver.recorder.SampleSink
 import com.flappedear.betterdriver.recorder.phoneFixMicros
-import com.flappedear.betterdriver.recorder.phoneFixSet
+import com.flappedear.betterdriver.recorder.measuredPhoneFix
 import com.flappedear.betterdriver.recorder.log.DebugLog
 
 /**
@@ -54,8 +54,11 @@ class PhoneGnssSource(private val context: Context) : DataSource {
         val worker = HandlerThread("phone-gnss").apply { start() }
         val handler = Handler(worker.looper)
         val l = LocationListener { location ->
-            lastFixNanos = SystemClock.elapsedRealtimeNanos()
-            sink.submit(phoneFixSet(stamp(sink, location), location.toFix()))
+            val now = sink.nowMicros()
+            val boot = SystemClock.elapsedRealtimeNanos()
+            val stamp = phoneFixMicros(now, boot, location.elapsedRealtimeNanos) ?: return@LocationListener
+            lastFixNanos = boot
+            sink.submit(measuredPhoneFix(stamp, now, location.toFix()))
         }
         val status = object : GnssStatus.Callback() {
             override fun onSatelliteStatusChanged(s: GnssStatus) {
@@ -91,9 +94,6 @@ class PhoneGnssSource(private val context: Context) : DataSource {
             DebugLog.i(Tag, "refused: ${e.message}")
         }
     }
-
-    private fun stamp(sink: SampleSink, location: Location): Long =
-        phoneFixMicros(sink.nowMicros(), SystemClock.elapsedRealtimeNanos(), location.elapsedRealtimeNanos)
 
     private fun Location.toFix() = PhoneFix(
         lat = latitude,

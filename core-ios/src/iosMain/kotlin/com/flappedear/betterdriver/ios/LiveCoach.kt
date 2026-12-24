@@ -2,6 +2,7 @@
 
 package com.flappedear.betterdriver.ios
 
+import com.flappedear.betterdriver.coach.CoachApproach
 import com.flappedear.betterdriver.coach.CoachFix
 import com.flappedear.betterdriver.coach.CoachFolders
 import com.flappedear.betterdriver.coach.CoachLanguage
@@ -102,6 +103,7 @@ class LiveCoach internal constructor(
 
     /** Whether the recording's place has been handed over; the caller's lock is held. */
     private var placed = false
+    private val approach = CoachApproach()
 
     /**
      * Whether the place is a saved track, the only place the coach has anything to say; the caller's lock
@@ -149,11 +151,16 @@ class LiveCoach internal constructor(
      * the fixes come in order. Never blocks: the work is queued.
      */
     internal fun onFix(fix: CoachFix?, detection: TrackDetection?) {
-        if (!placed && detection != null) {
+        if (detection == null) return approach.waitForTrack(fix)
+        if (!placed) {
             placed = true
             val saved = (detection as? TrackDetection.Saved)?.track
             atSavedTrack = saved != null
-            queued { run.start(saved) }
+            val previous = approach.confirmed()
+            queued {
+                run.start(saved)
+                if (saved != null) previous.forEach(run::fix)
+            }
         }
         if (fix != null && atSavedTrack) queued { run.fix(fix) }
     }

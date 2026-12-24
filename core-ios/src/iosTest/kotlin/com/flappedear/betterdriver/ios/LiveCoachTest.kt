@@ -102,7 +102,7 @@ class LiveCoachTest {
 
         val events = SessionStore(sessions).read(session.id).events
         val cues = events.filter { it.kind == CoachEvents.CUE }
-        assertTrue(cues.isNotEmpty(), "events: ${events.map { it.kind }}")
+        assertEquals(3, cues.size, "three timed laps even with the start on the first fix")
         assertTrue(cues.all { "kind=LapTime" in it.text }, cues.joinToString { it.text })
         assertEquals(cues.size, speaker.said.size)
         val voice = events.filter { it.kind == CoachEvents.VOICE }
