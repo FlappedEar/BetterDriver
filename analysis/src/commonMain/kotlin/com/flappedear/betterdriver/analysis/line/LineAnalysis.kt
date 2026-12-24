@@ -2,18 +2,18 @@ package com.flappedear.betterdriver.analysis.line
 
 import com.flappedear.betterdriver.analysis.SessionAnalysis
 import com.flappedear.betterdriver.analysis.corners.PedalScale
+import com.flappedear.betterdriver.analysis.corners.lateralOffsetMeters
 import com.flappedear.betterdriver.analysis.corners.measureCornerLap
 import com.flappedear.betterdriver.analysis.corners.throttleScale
-import com.flappedear.betterdriver.analysis.corners.lateralOffsetMeters
 import com.flappedear.betterdriver.analysis.data.Aliases
 import com.flappedear.betterdriver.analysis.data.Interpolation
 import com.flappedear.betterdriver.analysis.data.TelemetrySession
 import com.flappedear.betterdriver.analysis.data.effectiveChannelUnit
 import com.flappedear.betterdriver.analysis.data.metresPerSecondPerSpeedUnit
+import com.flappedear.betterdriver.analysis.focus.FocusMinimumLossSeconds
 import com.flappedear.betterdriver.analysis.geo.GeoCoordinate
 import com.flappedear.betterdriver.analysis.geo.MetricPoint
 import com.flappedear.betterdriver.analysis.geo.projectCoordinate
-import com.flappedear.betterdriver.analysis.focus.FocusMinimumLossSeconds
 import com.flappedear.betterdriver.analysis.laps.LapSession
 import com.flappedear.betterdriver.analysis.optimal.AcceleratingAboveG
 import com.flappedear.betterdriver.analysis.optimal.AccelerationWindowSeconds
@@ -36,6 +36,7 @@ import com.flappedear.betterdriver.analysis.vehicle.vehicleChannel
 import com.flappedear.betterdriver.timing.gear.DriveSample
 import com.flappedear.betterdriver.timing.gear.Gearbox
 import com.flappedear.betterdriver.timing.gear.fitGearbox
+import com.flappedear.betterdriver.timing.steering.MotionFrame
 import com.flappedear.betterdriver.timing.steering.SteerAdvice
 import com.flappedear.betterdriver.timing.steering.SteeringPass
 import com.flappedear.betterdriver.timing.steering.steeringAdvice
@@ -100,6 +101,7 @@ data class LinePoint(
     val time: Double? = null,
     /** The measured throttle in percent (FBBD-518); null without the car's throttle. */
     val throttlePct: Double? = null,
+    val motion: MotionFrame? = null,
 )
 
 /** One lap through one corner's window: its time there, where it braked, turned and accelerated. */
@@ -564,7 +566,7 @@ private class LineProbe(private val session: TelemetrySession, private val axis:
             val at = position(time) ?: return@mapNotNull null
             LinePoint(
                 p, at.eastMeters, at.northMeters, offset(at, p), speedAt(time), pedalAt(time), steerAt(time), time,
-                throttleAt(time),
+                throttleAt(time), motion.at(time),
             )
         }
 
@@ -593,6 +595,7 @@ private class LineProbe(private val session: TelemetrySession, private val axis:
     }
 
     private val steering = vehicleChannel(session, VehicleChannel.SteeringAngle)
+    private val motion = MotionProbe(session, steering)
 
     private val throttle = session.channel(Aliases.THROTTLE)
     private val throttleFactor = when (throttleScale(session)) {

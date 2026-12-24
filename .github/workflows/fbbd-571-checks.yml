@@ -1,0 +1,27 @@
+name: FBBD-571 hosted observations
+on:
+  push:
+    branches: [codex/fbbd-571-corner-dynamics]
+    paths: ['.github/workflows/fbbd-571-checks.yml']
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Core tests and Android compile
+        run: >-
+          ./gradlew :timing:jvmTest --tests '*Steering*' --tests '*OppositeLock*'
+          :coach:jvmTest --tests '*Steer*' --tests '*SpeedCause*' --tests '*RecentPasses*'
+          :analysis:jvmTest --tests '*Steering*' :app:compileDebugKotlin detekt --continue --console=plain

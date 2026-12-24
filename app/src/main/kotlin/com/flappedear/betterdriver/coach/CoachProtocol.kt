@@ -45,6 +45,7 @@ internal object CoachProtocol {
 
     /** The engine speed at the fix (FBBD-326); NaN without a recent one. */
     const val RPM = "rpm"
+    const val MOTION = "motion"
 
     /** In a coach report: event time on the session clock, kind and text. */
     const val EVENT_KIND = "kind"

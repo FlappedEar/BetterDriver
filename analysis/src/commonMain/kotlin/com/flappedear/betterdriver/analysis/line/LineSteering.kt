@@ -36,7 +36,10 @@ internal fun steeringOf(
     for (i in 1 until xy.size) driven[i] = driven[i - 1] + (xy[i] - xy[i - 1]).length()
     val bends = bends(xy, driven)
     val samples = points.mapIndexed { i, p ->
-        SteerSample(start + along[i], p.steerDeg!!, bends[i], p.time?.let { (it * LineTimeUs).toLong() })
+        SteerSample(
+            start + along[i], p.steerDeg!!, bends[i], p.time?.let { (it * LineTimeUs).toLong() },
+            speedKmh = p.speedKmh, motion = p.motion,
+        )
     }
     return steeringPass(samples, turnsLeft, model)
 }

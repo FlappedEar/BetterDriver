@@ -7,6 +7,7 @@ import com.flappedear.betterdriver.timing.geo.Xy
 import com.flappedear.betterdriver.timing.live.Lap
 import com.flappedear.betterdriver.timing.live.LapEvent
 import com.flappedear.betterdriver.timing.live.LapTimer
+import com.flappedear.betterdriver.timing.steering.MotionFrame
 import com.flappedear.betterdriver.timing.steering.SteeringModel
 import com.flappedear.betterdriver.timing.track.Track
 
@@ -35,6 +36,7 @@ class LapCollector(track: Track) {
     private val speeds = mutableListOf<Double>()
     private val measuredSpeeds = mutableListOf<Boolean>()
     private val throttles = mutableListOf<Double?>()
+    private val motion = mutableListOf<MotionFrame?>()
     private val steers = mutableListOf<Double?>()
     private val steeringModels = mutableSetOf<SteeringModel?>()
     private val rpms = mutableListOf<Double?>()
@@ -79,13 +81,14 @@ class LapCollector(track: Track) {
         rpm = fix.rpm?.takeIf { it.isFinite() }
         val events = timer.update(fix.toFix())
         finished.clear()
-        for (e in events) if (e is LapEvent.LapDone) onLapDone(e.lap, kmh, fix.steeringModel)
+        for (e in events) if (e is LapEvent.LapDone) onLapDone(e.lap, kmh, fix)
         if (timer.lapStartedAtLine && fix.tMicros > timer.lapStartMicros) {
             points += p
             times += fix.tMicros - timer.lapStartMicros
             speeds += kmh
             measuredSpeeds += speedMeasured
             throttles += throttlePct
+            motion += fix.motion
             steers += steerDeg
             if (steerDeg != null) steeringModels.add(fix.steeringModel)
             rpms += rpm
@@ -96,8 +99,8 @@ class LapCollector(track: Track) {
     /** Laps with a path finished by the last [update]. */
     val finished = mutableListOf<TracedLap>()
 
-    private fun onLapDone(lap: Lap, kmh: Double, model: SteeringModel?) {
-        if (steerDeg != null) steeringModels.add(model)
+    private fun onLapDone(lap: Lap, kmh: Double, fix: CoachFix) {
+        if (steerDeg != null) steeringModels.add(fix.steeringModel)
         val start = pathStart
         val end = timer.lapStartPoint
         if (start != null && end != null) {
@@ -113,6 +116,7 @@ class LapCollector(track: Track) {
                 rpms.takeIf { t -> t.any { it != null } }
                     ?.let { t -> listOf(t.first()) + t + rpm },
                 steeringModels.singleOrNull(),
+                motion.takeIf { t -> t.any { it != null } }?.let { listOf<MotionFrame?>(null) + it + fix.motion },
             )
             finished += TracedLap(lap, trace)
         }
@@ -122,6 +126,7 @@ class LapCollector(track: Track) {
         speeds.clear()
         measuredSpeeds.clear()
         throttles.clear()
+        motion.clear()
         steers.clear()
         steeringModels.clear()
         rpms.clear()

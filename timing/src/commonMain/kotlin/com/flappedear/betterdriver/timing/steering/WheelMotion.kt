@@ -38,12 +38,12 @@ internal fun sustained(samples: List<SteerSample>, run: IntRange): Boolean {
     if (run.last - run.first + 1 < MinReadings) return false
     val a = samples[run.first]
     val b = samples[run.last]
-    val start = a.wheelMicros
-    val end = b.wheelMicros
+    val start = a.readingTime
+    val end = b.readingTime
     return when {
         a.tMicros == null -> b.along - a.along >= MinExtentMeters
         start == null || end == null || end - start < MinHoldUs -> false
-        else -> run.any { i -> samples[i].wheelMicros?.let { it > start && it < end } == true }
+        else -> run.any { i -> samples[i].readingTime?.let { it > start && it < end } == true }
     }
 }
 
@@ -74,6 +74,10 @@ internal fun turnEnd(samples: List<SteerSample>, side: Double, first: Int): Int 
 
 internal fun oppositeLock(samples: List<SteerSample>, side: Double, first: Int): List<IntRange> {
     val end = turnEnd(samples, side, first)
-    return runs(samples, first..end) { samples[it].wheelDeg * side <= -CountersteerDeg }
+    return runs(samples, first..end) {
+        val p = samples[it]
+        val angle = if (p.motion == null) p.wheelDeg else p.motion[MotionAxis.WheelDeg]?.value
+        angle != null && angle * side <= -CountersteerDeg
+    }
         .filter { sustained(samples, it) }
 }

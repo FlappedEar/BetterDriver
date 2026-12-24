@@ -81,7 +81,12 @@ data class SteerSample(
     val bendPerMeter: Double? = null,
     val tMicros: Long? = null,
     val wheelMicros: Long? = tMicros,
-)
+    val speedKmh: Double? = null,
+    val motion: MotionFrame? = null,
+) {
+    internal val readingTime: Long?
+        get() = if (motion == null) wheelMicros else motion[MotionAxis.WheelDeg]?.let { tMicros?.minus(it.ageUs) }
+}
 
 /** How the hands drove one pass; distances are metres along, as its samples were. */
 @Serializable

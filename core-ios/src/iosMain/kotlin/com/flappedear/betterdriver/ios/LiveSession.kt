@@ -141,10 +141,7 @@ class LiveSession private constructor(
         val pedal = pedalChannelId(all)
         val steering = steeringChannelId(all)
         val rpm = rpmChannelId(all)
-        val r = coachReader
-        if (pedal != r.pedal || steering != r.steering || rpm != r.rpm) {
-            coachReader = CoachFixReader(pedal, steering, rpm, steeringModel)
-        }
+        coachReader = CoachFixReader(pedal, steering, rpm, steeringModel, all)
     }
 
     override fun submit(set: SampleSet) {

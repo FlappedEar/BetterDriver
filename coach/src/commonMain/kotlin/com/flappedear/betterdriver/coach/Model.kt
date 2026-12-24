@@ -2,6 +2,7 @@ package com.flappedear.betterdriver.coach
 
 import com.flappedear.betterdriver.recorder.Confidence
 import com.flappedear.betterdriver.timing.live.Fix
+import com.flappedear.betterdriver.timing.steering.MotionFrame
 import com.flappedear.betterdriver.timing.steering.SteerAdvice
 import com.flappedear.betterdriver.timing.steering.SteeringModel
 import com.flappedear.betterdriver.timing.steering.SteeringPass
@@ -26,6 +27,7 @@ data class CoachFix(
     val rpm: Double? = null,
     /** Geometry of this recording. A wheel angle alone carries no vehicle identity. */
     val steeringModel: SteeringModel? = null,
+    val motion: MotionFrame? = null,
 ) {
     fun toFix() = Fix(tMicros, lat, lon)
 }

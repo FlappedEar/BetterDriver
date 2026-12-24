@@ -63,7 +63,9 @@ class CoachFixReader(
     val steering: Int? = null,
     val rpm: Int? = null,
     private val steeringModel: SteeringModel? = null,
+    channels: Collection<ChannelDef> = emptyList(),
 ) {
+    private val motion = channels.takeIf { it.isNotEmpty() }?.let { MotionReader(it, pedal, steering) }
     private val pedalValue = Latest(pedal)
     private val steeringValue = Latest(steering)
     private val rpmValue = Latest(rpm, MaxRpmAgeMicros)
@@ -73,12 +75,14 @@ class CoachFixReader(
         pedalValue.read(set)
         steeringValue.read(set)
         rpmValue.read(set)
+        motion?.read(set)
         val fix = set.toCoachFix() ?: return null
         return fix.copy(
             throttlePct = pedalValue.at(set.tMicros) ?: fix.throttlePct,
             steerDeg = steeringValue.at(set.tMicros) ?: fix.steerDeg,
             rpm = rpmValue.at(set.tMicros) ?: fix.rpm,
             steeringModel = steeringModel,
+            motion = motion?.frame(set.tMicros),
         )
     }
 
@@ -103,7 +107,7 @@ class CoachFixReader(
 fun SessionData.coachFixes(): Sequence<CoachFix> {
     val reader = CoachFixReader(
         pedalChannelId(channels.values), steeringChannelId(channels.values), rpmChannelId(channels.values),
-        steeringModelFor(info),
+        steeringModelFor(info), channels.values,
     )
     return sampleSets.asSequence().mapNotNull(reader::read)
 }

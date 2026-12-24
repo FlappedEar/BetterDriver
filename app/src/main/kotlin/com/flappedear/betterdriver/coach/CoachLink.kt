@@ -100,9 +100,7 @@ internal class CoachLink(
         val pedal = pedalChannelId(channels.values)
         val steering = steeringChannelId(channels.values)
         val rpm = rpmChannelId(channels.values)
-        if (pedal != reader.pedal || steering != reader.steering || rpm != reader.rpm) {
-            reader = CoachFixReader(pedal, steering, rpm)
-        }
+        reader = CoachFixReader(pedal, steering, rpm, channels = channels.values)
     }
 
     override fun onSamples(set: SampleSet) {
@@ -123,6 +121,9 @@ internal class CoachLink(
                 putDouble(CoachProtocol.THROTTLE, fix.throttlePct ?: Double.NaN)
                 putDouble(CoachProtocol.STEERING, fix.steerDeg ?: Double.NaN)
                 putDouble(CoachProtocol.RPM, fix.rpm ?: Double.NaN)
+                fix.motion?.takeIf { it.readings.isNotEmpty() || fix.steerDeg != null }?.let {
+                    putString(CoachProtocol.MOTION, it.packet())
+                }
             }
         }
     }

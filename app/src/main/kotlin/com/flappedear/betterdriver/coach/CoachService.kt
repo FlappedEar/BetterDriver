@@ -13,6 +13,7 @@ import com.flappedear.betterdriver.recorder.log.DebugLog
 import com.flappedear.betterdriver.recording.RecorderProtocol
 import com.flappedear.betterdriver.recording.sessionsDir
 import com.flappedear.betterdriver.recording.tracksDir
+import com.flappedear.betterdriver.timing.steering.MotionFrame
 import com.flappedear.betterdriver.timing.steering.SteeringModel
 import com.flappedear.betterdriver.timing.track.Track
 import com.flappedear.betterdriver.timing.track.TrackStore
@@ -178,6 +179,7 @@ class CoachService : Service() {
                 data.getDouble(CoachProtocol.STEERING, Double.NaN).takeUnless { it.isNaN() },
                 data.getDouble(CoachProtocol.RPM, Double.NaN).takeUnless { it.isNaN() },
                 a.steeringModel,
+                MotionFrame.read(data.getString(CoachProtocol.MOTION)),
             ),
         )
     }

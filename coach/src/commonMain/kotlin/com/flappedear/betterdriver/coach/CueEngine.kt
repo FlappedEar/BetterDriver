@@ -887,7 +887,7 @@ class CueEngine(
         if (along != null) {
             val reading = PassReading(
                 book?.map?.offset(position!!, along), laps.throttlePct, laps.steerDeg, position, laps.rpm,
-                fix.steeringModel,
+                fix.steeringModel, fix.motion,
             )
             for (m in meters) {
                 val pass = m.add(along, fix.tMicros, laps.speedKmh, laps.speedMeasured, reading)

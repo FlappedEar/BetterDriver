@@ -2,6 +2,7 @@ package com.flappedear.betterdriver.coach
 
 import com.flappedear.betterdriver.math.toDegrees
 import com.flappedear.betterdriver.timing.geo.Xy
+import com.flappedear.betterdriver.timing.steering.MotionFrame
 import com.flappedear.betterdriver.timing.steering.SteeringModel
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -26,12 +27,14 @@ class LapTrace(
     /** The engine speed at each point (FBBD-326); null without it. */
     val rpms: List<Double?>? = null,
     val steeringModel: SteeringModel? = null,
+    val motion: List<MotionFrame?>? = null,
 ) {
     init {
         require(points.size == timesMicros.size && points.size == speedsKmh.size) { "trace arrays differ in size" }
         require(speedsMeasured == null || speedsMeasured.size == points.size) { "trace arrays differ in size" }
         require(throttlesPct == null || throttlesPct.size == points.size) { "trace arrays differ in size" }
         require(steersDeg == null || steersDeg.size == points.size) { "trace arrays differ in size" }
+        require(motion == null || motion.size == points.size) { "trace arrays differ in size" }
         require(rpms == null || rpms.size == points.size) { "trace arrays differ in size" }
         require(points.size >= 2) { "a trace needs at least two points" }
     }
