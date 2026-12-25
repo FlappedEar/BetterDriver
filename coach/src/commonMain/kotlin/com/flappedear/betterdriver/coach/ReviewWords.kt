@@ -17,8 +17,23 @@ internal interface ReviewWords {
     /** "No cues". */
     val noCues: String
 
-    /** "5 of 8 corners better". */
-    fun better(improved: Int, judged: Int): String
+    /** "4 of 7 done": cues carried out, of those that could be told (FBBD-530). */
+    fun done(done: Int, judged: Int): String
+
+    /** "5 of 8 corners faster" than before their cue. */
+    fun faster(faster: Int, timed: Int): String
+
+    /** "2 of 8 beat the target". */
+    fun beatTarget(beat: Int, timed: Int): String
+
+    /** Whether the cue was carried out: "Done", "Not done", "No data". */
+    fun move(m: Move): String
+
+    /** A cue whose corner was not driven again. */
+    val noPass: String
+
+    val lapTime: String
+    val praise: String
 
     /** "High confidence". */
     fun confidence(c: Confidence): String
@@ -50,8 +65,24 @@ internal interface ReviewWords {
     /** "2 km/h under best", "over best"; null [under] for at best. */
     fun toBestSpeed(under: Boolean?, n: Int?): String
 
-    /** "0.12 s gained", "time lost" without [seconds]. */
-    fun time(gained: Boolean, seconds: Double?): String
+    /** "before the cue", after "than" or "as". */
+    val beforeCue: String
+
+    /** "the target", with whose pass it is when not the driver's own (FBBD-505). */
+    fun target(source: TargetSource?): String
+
+    /** "Corner 0.12 s faster than before the cue", without [seconds] "Corner slower than the target". */
+    fun corner(faster: Boolean, seconds: Double?, than: String): String
+
+    /** "Corner as quick as the target, within 0.05 s". */
+    fun level(seconds: Double, than: String): String
+
+    /** The problem the cue named, on the next pass (FBBD-532). */
+    val problemGone: String
+    val problemPresent: String
+
+    /** Gone, and the target beaten, without doing what the cue asked. */
+    val ownWay: String
 
     /** "0.21 s faster than before the cue" ([worked]) or "than your best until then". */
     fun faster(seconds: Double, worked: Boolean): String
@@ -72,7 +103,21 @@ internal object EnglishReview : ReviewWords {
 
     override val noCues = "No cues"
 
-    override fun better(improved: Int, judged: Int) = "$improved of $judged corners better"
+    override fun done(done: Int, judged: Int) = "$done of $judged done"
+
+    override fun faster(faster: Int, timed: Int) = "$faster of $timed corners faster"
+
+    override fun beatTarget(beat: Int, timed: Int) = "$beat of $timed beat the target"
+
+    override fun move(m: Move) = when (m) {
+        Move.Done -> "Done"
+        Move.NotDone -> "Not done"
+        Move.NoData -> "No data"
+    }
+
+    override val noPass = "No pass after"
+    override val lapTime = "Lap time"
+    override val praise = "Praise"
 
     override fun confidence(c: Confidence) = "${c.label} confidence"
 
@@ -113,10 +158,24 @@ internal object EnglishReview : ReviewWords {
         false -> "${amount(n, "km/h")}over best"
     }
 
-    override fun time(gained: Boolean, seconds: Double?): String {
-        val s = seconds?.let { decimals(it, 2, comma) + " s" } ?: "time"
-        return if (gained) "$s gained" else "$s lost"
+    override val beforeCue = "before the cue"
+
+    override fun target(source: TargetSource?) = "the target" + when (source) {
+        TargetSource.Ideal -> " (your theoretical best)"
+        TargetSource.Rival -> " (the faster driver's lap)"
+        TargetSource.Own, null -> ""
     }
+
+    override fun corner(faster: Boolean, seconds: Double?, than: String) =
+        "Corner " + seconds?.let { decimals(it, 2, comma) + " s " }.orEmpty() +
+            (if (faster) "faster" else "slower") + " than $than"
+
+    override fun level(seconds: Double, than: String) =
+        "Corner as quick as $than, within ${decimals(seconds, 2, comma)} s"
+
+    override val problemGone = "Problem gone"
+    override val problemPresent = "Problem still there"
+    override val ownWay = "Problem gone, solved your own way"
 
     override fun faster(seconds: Double, worked: Boolean) =
         "${decimals(seconds, 2, comma)} s faster than " + if (worked) "before the cue" else "your best until then"
@@ -134,7 +193,21 @@ internal object PolishReview : ReviewWords {
 
     override val noCues = "Brak wskazówek"
 
-    override fun better(improved: Int, judged: Int) = "$improved z $judged zakrętów lepiej"
+    override fun done(done: Int, judged: Int) = "wykonane $done z $judged"
+
+    override fun faster(faster: Int, timed: Int) = "zakręt szybciej $faster z $timed"
+
+    override fun beatTarget(beat: Int, timed: Int) = "cel pobity $beat z $timed"
+
+    override fun move(m: Move) = when (m) {
+        Move.Done -> "Zrobione"
+        Move.NotDone -> "Nie zrobione"
+        Move.NoData -> "Brak danych"
+    }
+
+    override val noPass = "Nie sprawdzono"
+    override val lapTime = "Czas okrążenia"
+    override val praise = "Pochwała"
 
     override fun confidence(c: Confidence) = "Pewność " + when (c) {
         Confidence.HIGH -> "wysoka"
@@ -189,10 +262,24 @@ internal object PolishReview : ReviewWords {
         false -> "${amount(n, "km/h")}powyżej najlepszej"
     }
 
-    override fun time(gained: Boolean, seconds: Double?): String {
-        val s = seconds?.let { " " + decimals(it, 2, comma) + " s" } ?: " czasu"
-        return (if (gained) "zysk" else "strata") + s
+    override val beforeCue = "przed wskazówką"
+
+    override fun target(source: TargetSource?) = "cel" + when (source) {
+        TargetSource.Ideal -> " (Twój teoretycznie najlepszy)"
+        TargetSource.Rival -> " (okrążenie szybszego kierowcy)"
+        TargetSource.Own, null -> ""
     }
+
+    override fun corner(faster: Boolean, seconds: Double?, than: String) =
+        "Zakręt " + seconds?.let { decimals(it, 2, comma) + " s " }.orEmpty() +
+            (if (faster) "szybciej" else "wolniej") + " niż $than"
+
+    override fun level(seconds: Double, than: String) =
+        "Zakręt w czasie jak $than, różnica do ${decimals(seconds, 2, comma)} s"
+
+    override val problemGone = "Problem zniknął"
+    override val problemPresent = "Problem nadal widoczny"
+    override val ownWay = "Problem zniknął, rozwiązany po swojemu"
 
     override fun faster(seconds: Double, worked: Boolean) =
         "${decimals(seconds, 2, comma)} s szybciej niż " + if (worked) "przed wskazówką" else "dotychczas najlepiej"

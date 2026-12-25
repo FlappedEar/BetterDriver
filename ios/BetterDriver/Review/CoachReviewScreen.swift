@@ -66,8 +66,8 @@ extension ReviewBridge {
 }
 
 /// The cue review of one session (FBBD-28, FBBD-99), as Android's CueReviewScreen: every cue the coach
-/// said, in order, and for a corner cue what the next pass through that corner did, marked Better or
-/// Not yet. One column on the phone, two or three on the tablet (cueColumns, FBBD-40).
+/// said, in order, and for a corner cue whether the next pass did it and, apart from that, its time
+/// (FBBD-530). One column on the phone, two or three on the tablet (cueColumns, FBBD-40).
 struct CoachReviewScreen: View {
     let link: CoachReviewLink
     @Environment(\.dismiss) private var dismiss
@@ -150,7 +150,8 @@ private struct CoachReviewHeader: View {
     }
 }
 
-/// One cue: where it was said and the verdict, its words in quotes, its confidence and what followed.
+/// One cue: where it was said and whether it was done, its words in quotes, its confidence, what the next
+/// pass changed, its times in their own colours and whether the problem was still there.
 private struct CoachReviewCueCard: View {
     let card: CueCard
 
@@ -161,7 +162,7 @@ private struct CoachReviewCueCard: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(Palette.onBackground)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                DimText(card.verdict, color: verdictColor)
+                DimText(card.verdict, color: Self.color(card.tone))
             }
             Text(card.quote)
                 .font(.body)
@@ -169,13 +170,17 @@ private struct CoachReviewCueCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             if let confidence = card.confidence { DimText(confidence) }
             if let outcome = card.outcome { DimText(outcome) }
+            ForEach(Array(card.times.enumerated()), id: \.offset) { _, time in
+                DimText(time.text, color: Self.color(time.tone))
+            }
+            if let problem = card.problem { DimText(problem) }
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("cueCard")
     }
 
-    private var verdictColor: Color {
-        switch card.tone {
+    private static func color(_ tone: CueVerdictTone) -> Color {
+        switch tone {
         case .gain: return TrackColors.gain
         case .loss: return TrackColors.loss
         default: return Palette.onSurfaceVariant
