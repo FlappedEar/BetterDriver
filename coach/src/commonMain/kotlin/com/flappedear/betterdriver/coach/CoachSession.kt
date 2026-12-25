@@ -185,15 +185,16 @@ class CoachLines(private val phrases: PhraseBook) {
         val precise = cue.confidence.precise && r.confidence.precise
         val moved = cue.asked.map { a -> Moved(a, before?.let { movedBy(a, it, r.after) }?.takeIf { precise }) }
         val gain = (r.gainMicros / MicrosPerSecond).takeIf { precise }
-        val outcome = r.outcome.takeUnless { r.improved }
-        val ownWay = outcome?.ownWay == true
+        val move = r.liveMove
+        val done = move == Move.Done
+        val ownWay = r.outcome?.ownWay == true
         val text = when {
-            outcome?.move == Move.NoData -> phrases.untold(moved)
-            outcome?.beatTarget == true -> phrases.quicker(moved, ownWay, gain)
-            else -> phrases.result(moved, r.improved, gain)
+            move == Move.NoData -> phrases.untold(moved)
+            !done && r.outcome?.beatTarget == true -> phrases.quicker(moved, ownWay, gain)
+            else -> phrases.result(moved, done, gain)
         }
-        val praise = (r.improved && r.gainMicros > 0) || ownWay
-        return CoachStatus(cue.heardTurn?.let { "T$it" }, text, praise = praise, dim = !r.improved && !ownWay)
+        val praise = (done && r.gainMicros > 0) || ownWay
+        return CoachStatus(cue.heardTurn?.let { "T$it" }, text, praise = praise, dim = !done && !ownWay)
     }
 
     /**

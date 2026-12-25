@@ -9,7 +9,7 @@ import com.flappedear.betterdriver.timing.steering.steeringAdvice
 // did the corner's time change against the pass it was said from, how does it compare with the target,
 // and does the pass still show the problem the cue named. One answer never stands in for another: a cue
 // carried out can cost time, and a corner driven the driver's own way can beat the target.
-// [CueResult.improved] keeps its meaning in the log: every part of the cue carried out.
+// [CueResult.improved] keeps its legacy log meaning, including the pickup distance for a pedal exercise.
 
 /** Whether the driver moved the way a cue asked; [NoData] where a pass lacks the reading that tells. */
 enum class Move(val code: String) {
@@ -22,6 +22,17 @@ enum class Move(val code: String) {
         fun parse(code: String?): Move? = entries.firstOrNull { it.code == code }
     }
 }
+
+/**
+ * The move that the voice and the live line may credit (FBBD-556). With no corner assessment the
+ * legacy flag still describes the other cues, but a pickup distance cannot tell the pedal interval.
+ */
+internal val CueResult.liveMove: Move
+    get() = outcome?.move ?: when {
+        cue.asked.any { it is Advice.BrakeToThrottle } -> Move.NoData
+        improved -> Move.Done
+        else -> Move.NotDone
+    }
 
 /** One corner time against another: [Level] when closer than [MinLossMicros], the least the coach acts on. */
 enum class TimeVerdict {
@@ -57,12 +68,16 @@ data class AskOutcome(val advice: Advice, val move: Move, val problem: Problem)
  * A corner cue after the next pass: its [parts], the time gained against the pass it was said from
  * ([gainMicros]) and against the target ([toTargetMicros], null without one), positive when quicker.
  * [reliable]: the pass and the target are both measured well enough to say the target was beaten.
+ * For a cue that named a gear, [gear] is the one the pass was in at its slowest point and [gearBefore]
+ * the one before the cue (FBBD-556), null where the engine speed does not tell.
  */
 data class CueOutcome(
     val parts: List<AskOutcome>,
     val gainMicros: Long,
     val toTargetMicros: Long?,
     val reliable: Boolean,
+    val gear: Int? = null,
+    val gearBefore: Int? = null,
 ) {
     /** Every part done; not done as soon as one part is known not to be. */
     val move: Move
@@ -97,6 +112,7 @@ fun outcomeOf(
     gearbox: Gearbox? = null,
 ): CueOutcome {
     val target = cue.target
+    val asksGear = cue.asked.any { it is Advice.Gear }
     return CueOutcome(
         parts = cue.asked.map { a ->
             AskOutcome(
@@ -107,6 +123,8 @@ fun outcomeOf(
         gainMicros = before.timeMicros - after.timeMicros,
         toTargetMicros = target?.let { it.timeMicros - after.timeMicros },
         reliable = confidence.precise && target != null && confidenceOf(passDoubts(target)).precise,
+        gear = if (asksGear) gearOf(after, gearbox) else null,
+        gearBefore = if (asksGear) gearOf(before, gearbox) else null,
     )
 }
 
@@ -125,7 +143,10 @@ private val Advice.readFromAfterAlone: Boolean
 private fun tells(ask: Advice, pass: CornerPass, gearbox: Gearbox?): Boolean = when (ask) {
     is Advice.BrakeLater, is Advice.BrakeEarlier, is Advice.CarrySpeed -> true
     is Advice.Line -> pass.apexOffsetMeters != null && ask.turn != Turn.Straight
-    is Advice.Throttle, is Advice.BrakeToThrottle -> pass.pickupAt != null
+    is Advice.Throttle -> pass.pickupAt != null
+    // Its measure is the time off both pedals, which a pass does not carry (FBBD-556): the throttle coming
+    // back earlier does not tell, the brake may have been let off earlier still.
+    is Advice.BrakeToThrottle -> false
     is Advice.Steer -> when (ask.what) {
         SteerAdvice.Less -> pass.steering?.pushDeg != null
         is SteerAdvice.OpenEarlier -> pass.steering?.unwindAt != null

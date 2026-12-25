@@ -260,7 +260,7 @@ object Phrases : PhraseBook {
     private fun kilometres(n: Int) = if (n == 1) "kilometre" else "kilometres"
 
     /** The gear by its name (UI-279 A): "Turn 7, brake 10 metres later, second". */
-    private fun gearWord(gear: Int): String =
+    internal fun gearWord(gear: Int): String =
         listOf("first", "second", "third", "fourth", "fifth", "sixth").getOrElse(gear - 1) { "gear $gear" }
 
     /**

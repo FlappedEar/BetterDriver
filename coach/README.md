@@ -61,9 +61,12 @@ line and returns what to say and when.
   pass the cue came from and against the target (level when closer than 50 ms); and whether the
   problem is gone, still there or cannot be told. A front that slid, a rear that stepped out and a
   corner in pieces are read on the wheel whatever the time; any other advice names time lost to the
-  target, gone once none is lost that way. The log's `improved` still means "every part done";
-  `move=` and `problem=` follow it, and `comparable=`: whether both passes were measured well enough to
-  say the target was beaten.
+  target, gone once none is lost that way. The log keeps `improved` for older readers. New results
+  record `move`, `problem` and, with a target, `comparable` for the reliability of the comparison.
+  Gear cues record `gear_before` and `gear` because the logged passes omit engine speed (FBBD-556).
+  For brake-to-throttle exercises, `improved` tracks earlier pickup. The live pass lacks the brake
+  release needed to measure the interval, so `move=no_data`. The voice, live line and review give
+  no credit for the exercise from position alone. The interval is measured in post-session analysis.
 - **Settled advice** (FBBD-532). When a well-measured pass beats the target by 50 ms and the problem is
   gone, that advice is left out (`SettledAsks`) until a pass differs from the one that settled it the
   way the advice describes, or the target gets quicker than that pass. Only that advice: the rest of

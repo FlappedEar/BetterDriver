@@ -495,7 +495,7 @@ private fun praiseFor(
 ): Cue? {
     val corner = b.map.corners.getOrNull(pass.corner - 1)
     val fastest = b.targets.getOrNull(pass.corner - 1)
-    val worked = result != null && result.improved && result.gainMicros > 0
+    val worked = result != null && result.liveMove == Move.Done && result.gainMicros > 0
     val best = fastest != null && fastest !== pass && fastest.timeMicros - pass.timeMicros >= MinLossMicros &&
         !bestYetSaid(pass.corner)
     val kind = when {
@@ -1472,8 +1472,8 @@ class CueEngine(
 
     /**
      * The exercise's cue (FBBD-418) at its corner, the only one coached: said with no number and no
-     * target pass, once the corner was driven at pace last lap on a usable pass ([unusable]). Whether
-     * it helped is the next pass's pickup against [last]'s.
+     * target pass, once the corner was driven at pace last lap on a usable pass ([unusable]). The
+     * brake-to-throttle interval is measured after the session, outside the live pass.
      */
     @Suppress("LongParameterList")
     private fun exerciseCue(
