@@ -184,6 +184,6 @@ private fun Cue.praiseOutcome(words: ReviewWords): String? {
     return if (beaten == null || pass == null || kind == null) {
         null
     } else {
-        words.faster((beaten.timeMicros - pass.timeMicros) / MicrosPerSecond, kind == Praise.Worked)
+        words.faster((beaten.timeMicros - pass.timeMicros) / MicrosPerSecond, kind != Praise.BestYet)
     }
 }

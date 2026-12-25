@@ -102,14 +102,22 @@ object PolishPhrases : PhraseBook {
     }
 
     override fun result(moved: List<Moved>, done: Boolean, gainSeconds: Double?): String {
-        val what = moved.joinToString(" · ") { m ->
-            m.by?.let { movedBy(m.advice, it) } ?: words(m.advice).replaceFirstChar(Char::uppercase)
-        }
+        val what = what(moved)
         return when {
             !done -> "$what · jeszcze nie"
             gainSeconds == null -> "$what \u2713"
             else -> "$what \u2713 · ${signedSeconds(gainSeconds, comma = true)}"
         }
+    }
+
+    override fun quicker(moved: List<Moved>, ownWay: Boolean, gainSeconds: Double?): String =
+        what(moved) + (if (ownWay) " · po swojemu \u2713" else " · jeszcze nie") +
+            gainSeconds?.let { " · " + signedSeconds(it, comma = true) }.orEmpty()
+
+    override fun untold(moved: List<Moved>): String = what(moved) + " · brak danych"
+
+    private fun what(moved: List<Moved>) = moved.joinToString(" · ") { m ->
+        m.by?.let { movedBy(m.advice, it) } ?: words(m.advice).replaceFirstChar(Char::uppercase)
     }
 
     private fun movedBy(a: Advice, by: Double): String = when (a) {
@@ -141,6 +149,7 @@ object PolishPhrases : PhraseBook {
     override fun praise(corner: Corner, praise: Praise): String = turn(corner) + ", " + when (praise) {
         Praise.Worked -> "to zadziałało"
         Praise.BestYet -> "najlepiej dotąd"
+        Praise.OwnWay -> "szybciej po swojemu"
     }
 
     /** "1, 32, 4" ("jeden, trzydzieści dwa, cztery"); "Najlepsze okrążenie, ..." for a new best. */

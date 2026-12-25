@@ -148,7 +148,7 @@ data class CueSkip(
  * ([unusable]) are never targets.
  */
 @Suppress("TooManyFunctions")
-private class CornerBook(
+internal class CornerBook(
     val map: CornerMap,
     initialTargets: List<CornerPass>,
     val chosen: Chosen,
@@ -167,6 +167,27 @@ private class CornerBook(
     val losses = Array(n) { ArrayDeque<Long>() }
     val cuedOnLap = IntArray(n) { NeverCued }
     private val aim = arrayOfNulls<CornerPass>(n)
+
+    /** Each corner's advice that a pass quicker than its target settled (FBBD-532). */
+    private val settled = Array(n) { SettledAsks() }
+
+    /** What came of the cue at corner [i], on [after] (FBBD-532). */
+    fun judge(i: Int, outcome: CueOutcome, after: CornerPass) = settled[i].judge(outcome, after)
+
+    /** Whether [ask] at [corner] is settled, driven as in [last] (FBBD-532). */
+    fun isSettled(ask: Advice, last: CornerPass, target: CornerPass, corner: Corner, gearbox: Gearbox?): Boolean =
+        settled[corner.number - 1].holds(ask, last, target, corner, gearbox)
+
+    /** What to ask for at [corner] from the [usual] pass and the [last] one ([recentAdvice]), less what is settled. */
+    fun advice(
+        corner: Corner,
+        usual: CornerPass,
+        last: CornerPass,
+        target: CornerPass,
+        gearbox: Gearbox?,
+    ): List<Advice> = (corner.number - 1).let { i ->
+        settled[i].advice(usual, last, target, corner, plannedGear(i), gearbox)
+    }
 
     /** The line plan's gear at corner [i]'s slowest point (FBBD-326), from its [aim]. */
     fun plannedGear(i: Int): Int? = aim.getOrNull(i)?.plannedGear
@@ -457,7 +478,8 @@ private class PraiseQueue {
 
 /**
  * The praise [pass] earns (FBBD-243), or null: “that worked” when the cue [result] is for moved the way
- * it asked and gained time, else “best yet” when it beat the corner's fastest pass so far by
+ * it asked and gained time, “faster your way” when it beat the target without that and the problem is
+ * gone ([CueOutcome.ownWay], FBBD-532), else “best yet” when it beat the corner's fastest pass so far by
  * [MinLossMicros] and the corner was not said "best yet" in this stint yet ([bestYetSaid], FBBD-504).
  * Targets change only at the end of a timed lap, so the fastest pass here is still the
  * one from before this lap. A pass too weak to coach from, or driven cooling down, is never praised.
@@ -478,6 +500,7 @@ private fun praiseFor(
         !bestYetSaid(pass.corner)
     val kind = when {
         worked -> Praise.Worked
+        result?.outcome?.ownWay == true -> Praise.OwnWay
         best -> Praise.BestYet
         else -> null
     }
@@ -486,7 +509,8 @@ private fun praiseFor(
     } else {
         Cue(
             0, now, pass.lap, CueKind.Praise, phrases.praise(corner, kind), corner.number,
-            before = if (worked) result?.cue?.before else fastest, turn = corner.label, turnName = corner.name,
+            before = if (kind == Praise.BestYet) fastest else result?.cue?.before,
+            turn = corner.label, turnName = corner.name,
             cornerId = corner.cornerId, praise = kind, praised = pass,
         )
     }
@@ -496,7 +520,7 @@ private fun praiseFor(
  * The corners of a [CornerMap] the coach works on first, by number: those of the session focus
  * (FBBD-20), [primary] and then [secondary] in order, and those the driver [picked] (FBBD-148).
  */
-private class Chosen(
+internal class Chosen(
     val primary: List<Int>,
     val picked: Set<Int>,
     val secondary: List<Int>,
@@ -655,14 +679,17 @@ private class SpeechTiming(
  *   where the last pass still needs it too ([recentAdvice]): a one-off on the last lap asks for nothing,
  *   and the cue's result is judged against that usual pass. It is timed to end,
  *   after [CoachSettings.audioDelayMillis], before the braking zone; if the straight is too short it
- *   is skipped. A corner cued on one lap gets the next lap to try it before it is cued again.
+ *   is skipped. A corner cued on one lap gets the next lap to try it before it is cued again. Advice
+ *   after which the target was beaten and the problem gone is not said again while the corner is driven
+ *   that way ([SettledAsks], FBBD-532).
  * - **Lap times** are spoken on the straight after the line, only when that straight has no corner cue:
  *   a new best as its time, any other lap as its gap to the best and, after the learning laps, the
  *   corner it lost most in against that corner's fastest pass ("plus 3 tenths, losing in Turn 8",
  *   FBBD-504).
  * - **Praise** (FBBD-243, UI-92 B, UI-93 C, UI-94 A, UI-95 A): with corner cues on and the learning laps
  *   done, a corner done better is praised on the straight after it, at most once per lap: “Turn 3, that
- *   worked” when the cue there moved the way it asked and gained time, else “Turn 3, best yet” when the
+ *   worked” when the cue there moved the way it asked and gained time, “Turn 3, faster your way” when the
+ *   target was beaten without that ([CueOutcome.ownWay], FBBD-532), else “Turn 3, best yet” when the
  *   pass beat the fastest one until then by [MinLossMicros], at most once per corner in a stint, until
  *   a lap ends in the pits (FBBD-504). A pass too weak to coach from is never
  *   praised. It is said only when it and that straight's corner cue both fit; when not, the cue wins.
@@ -1065,7 +1092,11 @@ class CueEngine(
             null
         } else {
             val gain = before.timeMicros - pass.timeMicros
-            CueResult(now, cue, pass, improved(cue, before, pass, gearbox), gain, confidenceOf(passDoubts(pass)))
+            val confidence = confidenceOf(passDoubts(pass))
+            val outcome = book?.map?.corners?.getOrNull(pass.corner - 1)
+                ?.let { outcomeOf(cue, before, pass, it, confidence, gearbox) }
+            outcome?.let { book?.judge(pass.corner - 1, it, pass) }
+            CueResult(now, cue, pass, improved(cue, before, pass, gearbox), gain, confidence, outcome)
         }
         val mayPraise = !cruising && settings.verbosity >= Verbosity.Focus && timedLaps >= learningLaps
         val b = book
@@ -1248,7 +1279,8 @@ class CueEngine(
         if (last == null) return null
         val planned = b.plannedGear(corner.number - 1)
         return speedCause(pass, target, corner, planned, gearbox) {
-            stillNeedsCause(it, last, target, corner, planned, gearbox)
+            stillNeedsCause(it, last, target, corner, planned, gearbox) &&
+                !b.isSettled(it, last, target, corner, gearbox)
         }
     }
 
@@ -1422,7 +1454,7 @@ class CueEngine(
         val doubts = cueDoubts(last, target, b.losses[i].toList(), unidentified)
         val confidence = confidenceOf(doubts)
         // Low: weak evidence gives no advice at all; Medium: advice without its number.
-        val advice = recentAdvice(usual, last, target, corner, b.plannedGear(i), gearbox)
+        val advice = b.advice(corner, usual, last, target, gearbox)
         if (!confidence.advises && advice.isNotEmpty()) {
             held += CueSkip(now, lap, corner.number, corner.label, corner.cornerId, doubts)
         }

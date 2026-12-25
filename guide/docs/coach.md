@@ -68,7 +68,11 @@ back when the weather says dry again.
 ## After a cue: did it work?
 
 The coach line on the track screen shows what came of a cue: green "Apex 1.8 m tighter ✓ ·
-−0.09 s", or grey "not yet".
+−0.09 s", or grey "not yet". When you beat the target without doing what the cue asked, and the
+problem it named is gone, the line says "your way ✓" and the coach "Turn 5, faster your way". It then
+leaves that advice out while you keep driving the corner like that. If the problem comes back, it is
+judged on the new pass and said again; other advice for the corner is not held back. When the pass
+lacks the reading the cue is about (the throttle, the wheel, the gear), the line says "no data".
 
 After the session, **Coach review** (from the session's ⋮ menu in Sessions) lists every cue with
 its result, for example "Braked at 95 m, 10 m later than before" or a green **Praise** tag.

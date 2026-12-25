@@ -157,14 +157,14 @@ class CoachSession(
 /** The coach line's words for each cue and its result (FBBD-98, UI-173 A, UI-174 A), in [phrases]' language. */
 class CoachLines(private val phrases: PhraseBook) {
     /**
-     * The coach line for [cue], with [shown] on it now. A “that worked” praise keeps the result shown
-     * for its corner (UI-173 A: the line shows what was done, the voice says it worked); the plan cue
+     * The coach line for [cue], with [shown] on it now. A “that worked” or “faster your way” praise keeps
+     * the result shown for its corner (UI-173 A: the line shows what was done, the voice says it worked); the plan cue
      * shows its corners and the time to find there, [plannedSeconds] (UI-174 A).
      */
     fun cue(cue: Cue, shown: CoachStatus?, plannedSeconds: Double?): CoachStatus {
         val turn = cue.heardTurn?.let { "T$it" }
         return when {
-            cue.kind == CueKind.Praise && cue.praise == Praise.Worked && shown != null && shown.praise &&
+            cue.kind == CueKind.Praise && cue.praise != Praise.BestYet && shown != null && shown.praise &&
                 shown.corner == turn -> shown
             cue.kind == CueKind.Plan -> CoachStatus(null, phrases.planLine(cue.turns, plannedSeconds))
             cue.kind == CueKind.Refocus -> CoachStatus(null, phrases.refocusLine(cue.turns))
@@ -175,7 +175,9 @@ class CoachLines(private val phrases: PhraseBook) {
     /**
      * What came of a corner cue, right after its corner (UI-173 A): what the pass moved against the
      * pass before the cue and the time it gave, green when it did what was asked and gained, grey
-     * when not done yet. Numbers only when the cue and the pass are both trusted (FBBD-177).
+     * when not done yet. A target beaten without it (FBBD-532) shows its time, green when the problem
+     * was gone too; a pass that lacks the reading says so, not "not yet". Numbers only when the cue and
+     * the pass are both trusted (FBBD-177).
      */
     fun result(r: CueResult): CoachStatus {
         val cue = r.cue
@@ -183,9 +185,15 @@ class CoachLines(private val phrases: PhraseBook) {
         val precise = cue.confidence.precise && r.confidence.precise
         val moved = cue.asked.map { a -> Moved(a, before?.let { movedBy(a, it, r.after) }?.takeIf { precise }) }
         val gain = (r.gainMicros / MicrosPerSecond).takeIf { precise }
-        val text = phrases.result(moved, r.improved, gain)
-        val praise = r.improved && r.gainMicros > 0
-        return CoachStatus(cue.heardTurn?.let { "T$it" }, text, praise = praise, dim = !r.improved)
+        val outcome = r.outcome.takeUnless { r.improved }
+        val ownWay = outcome?.ownWay == true
+        val text = when {
+            outcome?.move == Move.NoData -> phrases.untold(moved)
+            outcome?.beatTarget == true -> phrases.quicker(moved, ownWay, gain)
+            else -> phrases.result(moved, r.improved, gain)
+        }
+        val praise = (r.improved && r.gainMicros > 0) || ownWay
+        return CoachStatus(cue.heardTurn?.let { "T$it" }, text, praise = praise, dim = !r.improved && !ownWay)
     }
 
     /**
