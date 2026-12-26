@@ -52,6 +52,7 @@ import com.flappedear.betterdriver.feature.analysis.CornerLapsUi
 import com.flappedear.betterdriver.feature.analysis.QualityUi
 import com.flappedear.betterdriver.feature.analysis.TrackDayState
 import com.flappedear.betterdriver.format.fixed
+import com.flappedear.betterdriver.io.CoreFiles
 import com.flappedear.betterdriver.recorder.log.CoreLog
 import com.flappedear.betterdriver.recorder.log.logInfo
 import com.flappedear.betterdriver.recorder.log.logLine
@@ -434,13 +435,17 @@ class ReviewLibrary(base: String) {
             val newest = sessions().take(MaxPickerSessions)
             pickerCache.keys.retainAll(newest.map { it.id }.toSet())
             val read = newest.mapNotNull { s ->
-                val stamp = PickerStamp(s.durationMicros, revisions)
+                val dir = videoDir(s.id)
+                val stamp = PickerStamp(
+                    s.durationMicros, revisions, pickerFiles(store.dir(s.id)), pickerFiles(dir),
+                    readSmall("$dir/$ClipIndexFile"),
+                )
                 val known = pickerCache[s.id]?.takeIf { it.first == stamp }
                 val entry = known?.second ?: try {
                     val data = store.read(s.id)
                     trackFor(data, saved)?.let { track ->
-                        val dir = videoDir(s.id)
-                        val video = sessionVideoSource(data, clipIndex(dir), dir, ::fileExists)
+                        val clips = stamp.index?.let(::indexedClips).orEmpty()
+                        val video = sessionVideoSource(data, clips, dir, ::fileExists)
                         pickerSession(data, track, sessionLabel(s.info.startUtcMillis), video)?.let { track.id to it }
                     }
                 } catch (_: Exception) {
@@ -489,8 +494,14 @@ class ReviewLibrary(base: String) {
     private val pickerLock = NSLock()
     private val pickerCache = HashMap<String, Pair<PickerStamp, Pair<String, PickerSession>?>>()
 
-    /** What a session's laps were read against: its length and every saved track's revision. */
-    private data class PickerStamp(val durationMicros: Long?, val tracks: Map<String, Int>)
+    /** Compare the index itself too. A new alignment can have exactly the old size and timestamp. */
+    private data class PickerStamp(
+        val durationMicros: Long?,
+        val tracks: Map<String, Int>,
+        val session: Map<String, PickerFile>,
+        val video: Map<String, PickerFile>,
+        val index: String?,
+    )
 
     private fun videoDir(id: String) = "${store.dir(id)}/${VideoFiles.DIR}"
 
@@ -518,8 +529,17 @@ class ReviewLibrary(base: String) {
      * [replaceTrack] whether the bundle's track replaces a saved one of its id.
      */
     @Throws(Exception::class)
-    fun accept(received: ReceivedBundle, replace: Boolean, replaceTrack: Boolean): ImportOutcome =
-        if (inbox.accept(received, replace, replaceTrack)) ImportOutcome.ADDED else ImportOutcome.KEPT
+    fun accept(received: ReceivedBundle, replace: Boolean, replaceTrack: Boolean): ImportOutcome {
+        if (!inbox.accept(received, replace, replaceTrack)) return ImportOutcome.KEPT
+        // A replacement may preserve all file attributes. Evict after publication, outside the inbox lock.
+        pickerLock.lock()
+        try {
+            if (replaceTrack) pickerCache.clear() else pickerCache.remove(received.session.sessionId)
+        } finally {
+            pickerLock.unlock()
+        }
+        return ImportOutcome.ADDED
+    }
 
     fun discard(received: ReceivedBundle) = inbox.discard(received)
 
@@ -649,6 +669,15 @@ private const val MaxLineSessions = 20
 
 /** Compare laps reads at most this many newest sessions, as Android's review (bounds memory). */
 private const val MaxPickerSessions = 30
+
+private data class PickerFile(val bytes: Long, val modified: Long)
+
+/** As in Android's ReviewLaps, use file metadata without opening the video payloads. */
+private fun pickerFiles(dir: String): Map<String, PickerFile> =
+    CoreFiles.list(dir).filter { CoreFiles.isFile("$dir/$it") }.associateWith {
+        val path = "$dir/$it"
+        PickerFile(CoreFiles.size(path), CoreFiles.lastModifiedMillis(path))
+    }
 
 /** Of at most this many newest sessions at any track. */
 private const val MaxScannedSessions = 60
