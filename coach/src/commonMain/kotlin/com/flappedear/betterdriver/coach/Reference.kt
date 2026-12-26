@@ -17,7 +17,7 @@ import kotlin.math.roundToLong
 @kotlinx.serialization.Serializable
 data class CoachReference(
     val format: String = Format,
-    val version: Int = Version,
+    @kotlinx.serialization.Required val version: Int = Version,
     val trackId: String,
     val trackRevision: Int,
     /** The fastest lap: its session and number, and its time. */
@@ -48,13 +48,15 @@ data class CoachReference(
     val aims: List<CornerPass> = emptyList(),
     /** The car's gears from the sessions (FBBD-326), to read the gear of a pass; null without engine speed. */
     val gearbox: Gearbox? = null,
+    val trackLayout: String = "",
+    val carId: String? = null,
 ) {
     fun path() = LapTrace(xs.indices.map { Xy(xs[it], ys[it]) }, timesMicros, speedsKmh)
 
     fun map() = CornerMap(path(), corners)
 
     /** Built for this revision of [track]'s lines. */
-    fun fits(track: Track) = track.id == trackId && track.revision == trackRevision
+    fun fits(track: Track) = track.id == trackId && track.revision == trackRevision && track.layout == trackLayout
 
     companion object {
         const val Format = "betterdriver-coach-reference"
@@ -66,7 +68,8 @@ data class CoachReference(
          * by its start where the plan has it (F5). 9: a corner in every track corner (FBBD-405). An older
          * file is rebuilt from the sessions.
          */
-        const val Version = 9
+        // 10: keep profiles and layouts separate. Always write the version, even at its default.
+        const val Version = 10
     }
 }
 
@@ -145,6 +148,7 @@ fun buildReference(track: Track, sessions: List<SessionLaps>, plan: PlannedTarge
     return CoachReference(
         trackId = track.id,
         trackRevision = track.revision,
+        trackLayout = track.layout,
         lapSession = bestSession,
         lapNumber = best.lap.number,
         lapMicros = best.lap.timeMicros,

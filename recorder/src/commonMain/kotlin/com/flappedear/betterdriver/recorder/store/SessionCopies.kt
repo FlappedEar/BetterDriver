@@ -26,7 +26,7 @@ object SessionCopies {
         sessions.firstOrNull {
             it.settled() && durationMicros != null && it.durationMicros == durationMicros &&
                 it.info.startUtcMillis == info.startUtcMillis && it.info.channels == info.channels &&
-                sameData(it.dir, dir)
+                sameOrigin(it.info, info) && sameData(it.dir, dir)
         }
 
     /**
@@ -51,9 +51,13 @@ object SessionCopies {
                 ).first()
                 copies.filter {
                     it !== kept && it.info.imported != null && !hasVideo(it) &&
-                        it.info.channels == kept.info.channels && same(kept, it)
+                        it.info.channels == kept.info.channels && sameOrigin(it.info, kept.info) && same(kept, it)
                 }
             }
+
+    /** Two imports of the same bytes can have different evidence, e.g. before and after migration. */
+    private fun sameOrigin(a: SessionInfo, b: SessionInfo): Boolean =
+        a.carId == b.carId && (a.imported == null || b.imported == null || a.driveSource == b.driveSource)
 
     /** Whether the sessions in folders [a] and [b] hold the same chunk files, byte for byte. */
     fun sameData(a: String, b: String): Boolean {

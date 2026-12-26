@@ -32,13 +32,14 @@ import java.io.IOException
 internal fun keepSessionFocus(
     store: SessionFocusStore,
     epoch: Long,
-    trackId: String,
+    track: Track,
     sessionId: String,
     startUtcMillis: Long,
     analysis: SessionAnalysis,
     corners: Map<String, CornerPick>,
     exercise: CoachedExercise? = null,
 ) {
+    val trackId = track.id
     // Read from the session before or during a restore ([epoch] taken before it was read), the
     // record is not written: the restored data wins (FBBD-156).
     // With the brake-to-throttle gaps (FBBD-417), the record proposes the next session's exercises (FBBD-418),
@@ -49,7 +50,7 @@ internal fun keepSessionFocus(
             val record = focusRecord(
                 trackId, sessionId, startUtcMillis, nextSessionPlan(analysis), corners, learning,
                 store.history(trackId),
-            )
+            ).copy(trackRevision = track.revision, trackLayout = track.layout)
             if (store.save(record)) {
                 DebugLog.i(Tag, "session focus of $sessionId: ${record.targets.joinToString { it.name }}")
             }

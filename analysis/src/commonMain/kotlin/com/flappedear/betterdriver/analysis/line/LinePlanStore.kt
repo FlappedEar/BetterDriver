@@ -5,6 +5,7 @@ import com.flappedear.betterdriver.analysis.coaching.writeAtomically
 import com.flappedear.betterdriver.io.CoreFiles
 import com.flappedear.betterdriver.io.IOException
 import com.flappedear.betterdriver.io.filesEndingWith
+import com.flappedear.betterdriver.timing.track.Track
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
@@ -23,6 +24,10 @@ class LinePlanStore(private val dir: String) {
 
     /** The plan of [trackId]'s latest analysed session, or null without one. */
     fun get(trackId: String): LinePlan? = plans(trackId).lastOrNull()
+
+    /** Latest eligible plan. A newer simulator drive must not hide an earlier real one. */
+    fun forCoach(track: Track, ids: Set<String>): LinePlan? =
+        plans(track.id).lastOrNull { it.usableFor(track, ids) }
 
     /** Every session's plan at [trackId], in the order they were driven. */
     fun plans(trackId: String): List<LinePlan> =

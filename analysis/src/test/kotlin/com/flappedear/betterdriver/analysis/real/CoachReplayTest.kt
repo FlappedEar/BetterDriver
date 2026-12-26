@@ -28,6 +28,7 @@ import com.flappedear.betterdriver.coach.improved
 import com.flappedear.betterdriver.coach.read
 import com.flappedear.betterdriver.coach.toCoachFix
 import com.flappedear.betterdriver.coach.tracedLaps
+import com.flappedear.betterdriver.recorder.DriveSource
 import com.flappedear.betterdriver.recorder.GnssChannels
 import com.flappedear.betterdriver.recorder.Recorder
 import com.flappedear.betterdriver.recorder.RecorderConfig
@@ -354,6 +355,7 @@ class CoachReplayTest {
     fun `a session from before its track existed feeds its coach reference (FBBD-168)`() {
         // Recorded with no saved track there: the session knows no track.
         val data = silesia(tracks = emptyList())
+        assertEquals(DriveSource.REAL, data.info.driveSource)
         assertNull(data.info.startFinish)
         var tracks = listOf(track)
         val library = CoachLibrary(store, File(tmp, "coach")) { tracks }

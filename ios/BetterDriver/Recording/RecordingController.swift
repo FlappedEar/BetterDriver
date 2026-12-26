@@ -164,7 +164,7 @@ final class RecordingController: ObservableObject {
             devices: Self.devices(receiver, setup: setup, active: active),
             startFinish: nil,
             channels: [],
-            imported: nil
+            imported: nil, carId: active.car?.id
         )
         let live: LiveSession
         do {

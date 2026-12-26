@@ -311,7 +311,7 @@ internal fun SessionAnalysisRoute(
             val store = sessionFocusStore(context)
             val at = loaded.startUtcMillis
             keepSessionFocus(
-                store, l.epoch, loaded.track.id, id, at, loaded.analysis, l.coachCandidates, loaded.coached.exercise,
+                store, l.epoch, loaded.track, id, at, loaded.analysis, l.coachCandidates, loaded.coached.exercise,
             )
             // The exercise result and pick (FBBD-418, FBBD-419), once this session's record is kept.
             exercise = readExerciseCards(store, loaded.track.id, id)

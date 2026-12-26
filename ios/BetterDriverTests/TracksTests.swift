@@ -31,7 +31,7 @@ final class TracksTests: XCTestCase {
     private func record() throws -> Int64? {
         let info = SessionInfo(
             startUtcMillis: gnss.startUtcMillis, car: "", track: "", devices: ["Phone GPS"],
-            startFinish: nil, channels: GnssChannels.shared.ALL, imported: nil
+            startFinish: nil, channels: GnssChannels.shared.ALL, imported: nil, carId: nil
         )
         let session = try LiveSession.companion.start(
             sessionsDir: base.appendingPathComponent("sessions").path,
