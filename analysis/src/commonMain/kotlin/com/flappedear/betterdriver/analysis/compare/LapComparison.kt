@@ -2,7 +2,9 @@ package com.flappedear.betterdriver.analysis.compare
 
 import com.flappedear.betterdriver.analysis.SessionAnalysis
 import com.flappedear.betterdriver.analysis.data.Aliases
+import com.flappedear.betterdriver.analysis.data.TelemetryChannel
 import com.flappedear.betterdriver.analysis.data.TelemetrySession
+import com.flappedear.betterdriver.analysis.data.upperBound
 import com.flappedear.betterdriver.analysis.optimal.CompositeLapIndex
 import com.flappedear.betterdriver.analysis.optimal.OptimalKind
 import com.flappedear.betterdriver.analysis.progress.DeltaTiming
@@ -12,7 +14,7 @@ import com.flappedear.betterdriver.analysis.progress.computeTimedDeltaSeries
 /** Delta samples every this many metres. */
 const val ComparisonStepMeters = 5.0
 
-/** Most points kept per lap's speed trace. */
+/** Target number of points per lap. Gap boundaries take precedence. */
 const val MaxSpeedPoints = 1500
 
 /** One chart point: distance from the start/finish line and a value. */
@@ -70,33 +72,59 @@ fun compareLaps(
 }
 
 /**
- * The speed channel along a lap's projection, thinned evenly to at most [maxPoints]; a sample
- * with no speed ends a run.
+ * Split the projected speed trace at missing data and piece boundaries before thinning. Keep both
+ * ends of every run (even if those alone exceed [maxPoints]) and share the rest proportionally.
  */
-@Suppress("NestedBlockDepth")
 fun speedByDistance(
     session: TelemetrySession,
     trace: List<ProgressSegment>,
     maxPoints: Int = MaxSpeedPoints,
 ): List<List<ChartPoint>> {
-    if (session.channel(Aliases.SPEED) == null) return emptyList()
-    val total = trace.sumOf { it.samples.size }
-    val stride = maxOf(1, (total + maxPoints - 1) / maxPoints)
-    val runs = mutableListOf<List<ChartPoint>>()
-    var ordinal = 0
-    for (segment in trace) {
-        var run = mutableListOf<ChartPoint>()
-        for (sample in segment.samples) {
-            if (ordinal++ % stride != 0 && sample !== segment.samples.last()) continue
-            val speed = if (sample.valid) session.valueAt(Aliases.SPEED, sample.telemetryTime) else null
-            if (speed == null) {
-                if (run.isNotEmpty()) runs += run
-                run = mutableListOf()
-            } else {
-                run += ChartPoint(sample.progressMeters, speed)
-            }
-        }
-        if (run.isNotEmpty()) runs += run
+    val channel = session.channel(Aliases.SPEED) ?: return emptyList()
+    val runs = trace.flatMap { channel.speedRuns(it) }
+    return thinRuns(runs, maxPoints)
+}
+
+private fun thinRuns(runs: List<List<ChartPoint>>, maxPoints: Int): List<List<ChartPoint>> {
+    val total = runs.sumOf { it.size }
+    if (total <= maxPoints) return runs
+    val ends = runs.sumOf { minOf(2, it.size) }
+    val budget = (maxPoints.coerceAtLeast(ends) - ends).toLong()
+    val interior = (total - ends).coerceAtLeast(1)
+    var remainder = 0L
+    return runs.map { run ->
+        if (run.size <= 2) return@map run
+        remainder += (run.size - 2) * budget
+        val intervals = 1 + (remainder / interior).toInt()
+        remainder %= interior
+        List(intervals + 1) { i -> run[(i.toLong() * run.lastIndex / intervals).toInt()] }
     }
+}
+
+private fun TelemetryChannel.speedRuns(segment: ProgressSegment): List<List<ChartPoint>> {
+    val runs = mutableListOf<List<ChartPoint>>()
+    var run = mutableListOf<ChartPoint>()
+    var previous = 0.0
+    for (sample in segment.samples) {
+        val time = sample.telemetryTime
+        val speed = if (sample.valid) valueAt(time) else null
+        if (run.isNotEmpty() && (speed == null || gapBetween(previous, time))) {
+            runs += run
+            run = mutableListOf()
+        }
+        if (speed != null) run += ChartPoint(sample.progressMeters, speed)
+        previous = time
+    }
+    if (run.isNotEmpty()) runs += run
     return runs
+}
+
+// A faster speed channel can have a dropout strictly between two valid projected GPS samples.
+private fun TelemetryChannel.gapBetween(from: Double, to: Double): Boolean {
+    var i = upperBound(timestamps, from)
+    while (i < sampleCount && timestamps[i] <= to) {
+        if (!values[i].isFinite() || timestamps[i] - timestamps[i - 1] > gapThreshold()) return true
+        i++
+    }
+    return to < from
 }
