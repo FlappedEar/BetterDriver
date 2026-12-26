@@ -3,6 +3,7 @@ package com.flappedear.betterdriver.analysis.coaching
 import com.flappedear.betterdriver.analysis.SessionAnalysis
 import com.flappedear.betterdriver.analysis.confidence.segmentSeconds
 import com.flappedear.betterdriver.analysis.focus.nextSessionPlan
+import com.flappedear.betterdriver.analysis.focus.passValues
 import com.flappedear.betterdriver.analysis.focus.sessionFocus
 import com.flappedear.betterdriver.analysis.segments.TrackSegment
 import com.flappedear.betterdriver.analysis.segments.TrackSegmentType
@@ -22,8 +23,9 @@ import kotlinx.serialization.Serializable
  * session came from, for the progression across sessions. A v1 record still reads; it is made
  * again when its session is analysed again. v3 (FBBD-313) adds the line plan corners the coach
  * worked on ([SessionCoachingRecord.coachedCorners]), so a v2 record is made again from its recording.
+ * v4 (FBBD-566) keeps the six additional measurements per pass in format 2. Format 1 still reads.
  */
-const val CoachingHistoryAlgorithm = "coaching-history-v3"
+const val CoachingHistoryAlgorithm = "coaching-history-v4"
 
 /**
  * One counted lap's pass through a corner, as kept for the history. [seconds] is the corner time;
@@ -46,6 +48,7 @@ data class CornerPassRecord(
     val exitSpeed: Double? = null,
     val pickupMeters: Double? = null,
     val pickupProvenance: String = "",
+    val measures: List<HistoryMeasure> = emptyList(),
 ) {
     init {
         require(seconds.isFinite() && seconds > 0) { "corner time not finite" }
@@ -163,7 +166,7 @@ data class SessionCoachingRecord(
 
     companion object {
         const val Format = "betterdriver-coaching-history"
-        const val Version = 1
+        const val Version = 2
     }
 }
 
@@ -287,6 +290,9 @@ private fun countedPasses(analysis: SessionAnalysis, corner: TrackSegment, lengt
                 brakingProvenance = if (braking == null) "" else o.brakingProvenance,
                 minimumSpeed = o?.minimumSpeed?.takeIf { it.isFinite() },
                 exitSpeed = o?.exitSpeed?.takeIf { it.isFinite() },
+                measures = analysis.passValues(corner.id, i)?.historyMeasures(analysis.provenance) {
+                    fromStart(it, corner.startProgressMeters, length)
+                }.orEmpty(),
                 pickupMeters = pickup,
                 pickupProvenance = if (pickup == null) "" else o.pickupProvenance,
             )

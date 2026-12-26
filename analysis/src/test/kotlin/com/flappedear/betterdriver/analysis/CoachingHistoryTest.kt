@@ -2,6 +2,7 @@
 
 package com.flappedear.betterdriver.analysis
 
+import com.flappedear.betterdriver.analysis.coaching.AskedChange
 import com.flappedear.betterdriver.analysis.coaching.CoachedSession
 import com.flappedear.betterdriver.analysis.coaching.CoachingHistoryStore
 import com.flappedear.betterdriver.analysis.coaching.FocusAsk
@@ -23,6 +24,9 @@ import com.flappedear.betterdriver.analysis.corners.CornerLapMetrics
 import com.flappedear.betterdriver.analysis.corners.CornerLapObservation
 import com.flappedear.betterdriver.analysis.corners.CornerSpeeds
 import com.flappedear.betterdriver.analysis.corners.ExitMetrics
+import com.flappedear.betterdriver.analysis.driving.DrivingState
+import com.flappedear.betterdriver.analysis.driving.DrivingStateInterval
+import com.flappedear.betterdriver.analysis.driving.LapDrivingStates
 import com.flappedear.betterdriver.analysis.focus.FocusMetric
 import com.flappedear.betterdriver.analysis.identity.identityRevisionTag
 import com.flappedear.betterdriver.analysis.laps.LapSession
@@ -175,6 +179,88 @@ class CoachingHistoryTest {
 
     private fun s1(analysis: SessionAnalysis = session(after, brakingAfter, minimumAfter)) =
         record(analysis, "s1", 2_000, CoachedSession(focusFrom = "s0", cues = mapOf("c1" to 5, "c2" to 1)))
+
+    private val extraMetrics = listOf(
+        FocusMetric.EntrySpeed, FocusMetric.BrakeRelease, FocusMetric.BrakePressure,
+        FocusMetric.PeakDeceleration, FocusMetric.Coasting, FocusMetric.ThrottlePickup,
+    )
+
+    private fun measuredSession(n: Int, method: String = "measured", unit: String = "bar"): SessionAnalysis {
+        val s = if (n == 0) session() else session(after, brakingAfter, minimumAfter)
+        val metrics = s.cornerMetrics.getValue("c1").map {
+            it.copy(
+                observation = it.observation.copy(
+                    entrySpeed = 100.0 + n * 8, brakeReleaseMeters = 152.0 + n * 6, brakingProvenance = method,
+                    peakBrake = 40.0 + n * 10, peakBrakeUnit = unit, peakDecelerationG = 0.6 + n * 0.2,
+                    pickupMeters = 190.0 - n * 10, pickupProvenance = method,
+                ),
+            )
+        }
+        return s.copy(
+            cornerMetrics = mapOf("c1" to metrics),
+            provenance = s.provenance.copy(
+                acceleration = Provenance.MEASURED_ACCELEROMETER, throttle = Provenance.MEASURED_CAN,
+            ),
+            drivingStates = List(6) {
+                val coast = DrivingStateInterval(0.0, 0.5 - n * 0.25, 150.0, 200.0, DrivingState.Coasting)
+                LapDrivingStates(it + 1, listOf(coast), method)
+            },
+        )
+    }
+
+    private fun baseline(s: SessionAnalysis = measuredSession(0)): SessionCoachingRecord {
+        val a = record(s, "s0", 1_000)
+        val changes = extraMetrics.map { AskedChange(it.code, if (it in extraMetrics.takeLast(2)) -1 else 1) }
+        return a.copy(focus = listOf(s0.focus.first { it.cornerId == "c1" }.copy(changes = changes)))
+    }
+
+    @Test
+    fun sixMoreChangesSurviveTwoSessions() {
+        val store = CoachingHistoryStore(tmp.path)
+        assertTrue(store.save(baseline()))
+        assertTrue(store.save(s1(measuredSession(1))))
+        val attempt = coachingHistory("s1", store.history(track)).c1()
+        assertEquals(extraMetrics, attempt.shifts.map { it.metric })
+        assertEquals(listOf("km/h", "m", "bar", "g", "s", "m"), attempt.shifts.map { it.unit })
+        val deltas = listOf(8.0, 6.0, 10.0, 0.2, -0.25, -10.0)
+        attempt.shifts.zip(deltas).forEach { (shift, expected) ->
+            assertEquals(expected, shift.delta, 1e-8)
+            assertTrue(shift.precise && shift.wanted)
+        }
+        val text = attemptText(attempt)
+        assertTrue("0.25 s" in text && "0.20 g" in text && "10 m earlier" in text, text)
+    }
+
+    @Test
+    fun aLegacyRecordDoesNotInventAnyOfTheSixMeasurements() {
+        val store = CoachingHistoryStore(tmp.path)
+        val old = baseline(session()).copy(algorithm = "coaching-history-v3", version = 1)
+        assertTrue(store.save(old))
+        val json = File(tmp, "$track/s0.json")
+        json.writeText(json.readText().replace(",\"measures\":[]", ""))
+
+        assertFalse("measures" in json.readText())
+        val loaded = assertNotNull(store.get(track, "s0"))
+        assertTrue(loaded.corners.flatMap { it.passes }.all { it.measures.isEmpty() })
+        assertTrue(coachingHistory("s1", listOf(loaded, s1(measuredSession(1)))).c1().shifts.isEmpty())
+    }
+
+    @Test
+    fun methodsAndUnitsMustAgreeAndEstimatesStayQualitative() {
+        val b = s1(measuredSession(1, "inferred", "psi")).copy(focus = emptyList())
+        val mixed = coachingHistory("s1", listOf(baseline(), b)).c1()
+        assertEquals(listOf(FocusMetric.EntrySpeed, FocusMetric.PeakDeceleration), mixed.shifts.map { it.metric })
+        val a = baseline(measuredSession(0, "inferred", "psi"))
+        val estimated = coachingHistory("s1", listOf(a, b)).c1()
+        val inferred = estimated.shifts.filter { it.provenance == "inferred" }
+        assertEquals(3, inferred.size)
+        assertTrue(inferred.none { it.precise })
+        assertTrue("estimated coasting time" in attemptText(estimated))
+        assertFalse("0.25 s" in attemptText(estimated))
+        val later = record(measuredSession(1), "s2", 3_000, CoachedSession(focusFrom = "s1"))
+        val check = coachingHistory("s2", listOf(a, b, later)).checks.first { it.attempt.ask.cornerId == "c1" }
+        assertTrue(check.shifts.none { it.metric == FocusMetric.BrakePressure || it.metric == FocusMetric.Coasting })
+    }
 
     /** What came of the primary focus, c1. */
     private fun SessionCoaching.c1(): FocusAttempt = attempts.first { it.ask.cornerId == "c1" }
@@ -390,7 +476,7 @@ class CoachingHistoryTest {
         // Damaged, from a newer format, or in another session's place: none of them is read.
         File(dir, "$track/bad.json").writeText("{not json")
         File(dir, "$track/newer.json").writeText(
-            File(dir, "$track/s0.json").readText().replace("\"version\":1", "\"version\":99")
+            File(dir, "$track/s0.json").readText().replace("\"version\":2", "\"version\":99")
                 .replace("\"sessionId\":\"s0\"", "\"sessionId\":\"newer\""),
         )
         File(dir, "$track/moved.json").writeText(File(dir, "$track/s0.json").readText())

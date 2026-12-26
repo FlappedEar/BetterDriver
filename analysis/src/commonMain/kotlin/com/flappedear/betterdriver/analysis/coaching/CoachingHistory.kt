@@ -6,10 +6,16 @@ import com.flappedear.betterdriver.analysis.corners.BrakingProvenanceInferred
 import com.flappedear.betterdriver.analysis.corners.BrakingProvenanceMeasured
 import com.flappedear.betterdriver.analysis.data.normalizedSpeedUnit
 import com.flappedear.betterdriver.analysis.data.sameSpeedUnit
+import com.flappedear.betterdriver.analysis.focus.BrakePressureFraction
+import com.flappedear.betterdriver.analysis.focus.CalculatedSpeedFloorFraction
+import com.flappedear.betterdriver.analysis.focus.CoastingFloorSeconds
+import com.flappedear.betterdriver.analysis.focus.DecelerationFloorG
 import com.flappedear.betterdriver.analysis.focus.FocusChangeBrakingMeters
 import com.flappedear.betterdriver.analysis.focus.FocusChangeSpeedFraction
 import com.flappedear.betterdriver.analysis.focus.FocusMetric
 import com.flappedear.betterdriver.analysis.focus.FocusMinimumLossSeconds
+import com.flappedear.betterdriver.analysis.focus.MeasuredPointFloorMeters
+import com.flappedear.betterdriver.analysis.focus.MeasuredSpeedFloorFraction
 import com.flappedear.betterdriver.analysis.focus.median
 import com.flappedear.betterdriver.recorder.Confidence
 import kotlin.math.abs
@@ -68,15 +74,25 @@ data class MetricShift(
     val unit: String,
     val direction: Int,
     val precise: Boolean,
-    /** For a braking point, `measured` or `inferred`: never the two mixed. */
+    /** For points and per-pass measures, e.g. `measured` or `inferred`: never the two mixed. */
     val provenance: String = "",
 ) {
     val delta: Double get() = after - before
+    private val measured get() = provenance == BrakingProvenanceMeasured
 
-    /** Whether it moved enough to be a change: [FocusChangeBrakingMeters], or [FocusChangeSpeedFraction] of a speed. */
+    /** Whether the change clears the floor for this metric and method. */
     val moved: Boolean
         get() = when (metric) {
             FocusMetric.BrakingPoint -> abs(delta) >= FocusChangeBrakingMeters
+            FocusMetric.BrakeRelease, FocusMetric.ThrottlePickup ->
+                abs(delta) >= if (measured) MeasuredPointFloorMeters else FocusChangeBrakingMeters
+            FocusMetric.Coasting -> abs(delta) >= CoastingFloorSeconds
+            FocusMetric.PeakDeceleration -> abs(delta) >= DecelerationFloorG
+            FocusMetric.BrakePressure -> delta != 0.0 && abs(delta) >= BrakePressureFraction * abs(before)
+            FocusMetric.EntrySpeed -> {
+                val floor = if (measured) MeasuredSpeedFloorFraction else CalculatedSpeedFloorFraction
+                delta != 0.0 && abs(delta) >= floor * abs(before)
+            }
             else -> abs(delta) >= FocusChangeSpeedFraction * abs(before) && delta != 0.0
         }
 
@@ -202,7 +218,7 @@ private fun planAsks(s: SessionCoachingRecord, source: SessionCoachingRecord): L
             }
     }
 
-private fun counted(corner: CornerRecord?): List<CornerPassRecord> =
+internal fun counted(corner: CornerRecord?): List<CornerPassRecord> =
     corner?.passes.orEmpty().filter { it.level != Confidence.LOW }
 
 private fun allHigh(passes: List<CornerPassRecord>) = passes.all { it.level == Confidence.HIGH }
@@ -250,7 +266,7 @@ private fun check(attempt: FocusAttempt, s: SessionCoachingRecord): FocusCheck? 
     val gain = median(b.map { it.seconds }) - median(n.map { it.seconds })
     // Each change that came with the improvement, measured the same way now.
     val pairs = attempt.shifts.filter { it.wanted }.mapNotNull { then ->
-        shift(then.metric, then.direction, before, now, then.provenance.ifEmpty { null })?.let { then to it }
+        shift(then.metric, then.direction, before, now, then)?.let { then to it }
     }
     val shares = listOf(gain / gained) + pairs.map { (then, now) -> now.delta / then.delta }
     val persistence = when {
@@ -265,22 +281,22 @@ private fun check(attempt: FocusAttempt, s: SessionCoachingRecord): FocusCheck? 
  * How [metric] moved at a corner from [before] to [after] (the same corner in two sessions), over
  * their counted passes; null when either has fewer than [MinimumSupportingLaps] with a value, or
  * the speeds are not in one unit. A braking point compares measured points when both sessions have
- * them, else inferred ones ([only] when given), never the two mixed.
+ * them, else inferred ones ([previous] when given), never the two mixed.
  */
 private fun shift(
     metric: FocusMetric,
     direction: Int,
     before: CornerRecord,
     after: CornerRecord,
-    only: String? = null,
+    previous: MetricShift? = null,
 ): MetricShift? = when (metric) {
     FocusMetric.BrakingPoint -> {
-        val ways = listOfNotNull(only).ifEmpty { listOf(BrakingProvenanceMeasured, BrakingProvenanceInferred) }
+        val ways = listOfNotNull(previous?.provenance)
+            .ifEmpty { listOf(BrakingProvenanceMeasured, BrakingProvenanceInferred) }
         ways.firstNotNullOfOrNull { brakingShift(it, direction, before, after) }
     }
     FocusMetric.MinimumSpeed, FocusMetric.ExitSpeed -> speedShift(metric, direction, before, after)
-    // The kinds of FBBD-540 are not kept per pass in the coaching record: their shift is not judged.
-    else -> null
+    else -> measureShift(metric, direction, before, after, previous)
 }
 
 /** How the braking point found by [provenance] moved, as [shift] says. */
