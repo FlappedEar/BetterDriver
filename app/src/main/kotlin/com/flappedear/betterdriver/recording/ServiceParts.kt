@@ -197,6 +197,16 @@ internal class AfterVideo(
 ) {
     private val open = HashMap<String, MutableSet<String>>()
     private val held = HashMap<String, Runnable>()
+    private var closed = false
+
+    /** Main thread. Invalidate even a callback already dequeued before the control executor shuts down. */
+    fun close() {
+        closed = true
+        val pending = held.values.toList()
+        held.clear()
+        open.clear()
+        pending.forEach(cancel)
+    }
 
     /**
      * A camera report: [kind] ([RecorderProtocol.VIDEO_STARTED] and so on) of [file] in [session], with
@@ -204,6 +214,7 @@ internal class AfterVideo(
      * so it stays open as [NextFile] until that start; with no next file the wait runs out.
      */
     fun report(session: String, kind: Int, file: String, reason: String = "") {
+        if (closed) return
         when (kind) {
             RecorderProtocol.VIDEO_STARTED -> open.getOrPut(session) { mutableSetOf() }.apply {
                 remove(NextFile)
@@ -220,6 +231,8 @@ internal class AfterVideo(
 
     /** Runs [then] once [session]'s camera files are closed; at once when none is open. */
     fun whenClosed(session: String, then: () -> Unit) {
+        if (closed) return
+        held.remove(session)?.let(cancel)
         if (open[session].isNullOrEmpty()) {
             open.remove(session)
             then()
