@@ -204,6 +204,7 @@ class RecorderClient private constructor(private val context: Context) {
             .setAction(RecorderProtocol.ACTION_START)
             .putExtra(RecorderProtocol.EXTRA_CAR, car)
             .putExtra(RecorderProtocol.EXTRA_TRACK, track)
+            .putExtra(RecorderProtocol.EXTRA_PHONE_VIDEO, phoneVideo != null)
             .putExtra(RecorderProtocol.EXTRA_RACEBOX_ADDRESS, gnss.address)
             .putExtra(RecorderProtocol.EXTRA_RACEBOX_NAME, gnss.name)
             .putExtra(RecorderProtocol.EXTRA_GNSS_DEMO, gnss.demo)
@@ -238,6 +239,8 @@ class RecorderClient private constructor(private val context: Context) {
                     .putExtra(CameraService.EXTRA_VIDEO_SIZE, mode.size.name)
                     .putExtra(CameraService.EXTRA_VIDEO_FPS, mode.fps),
             )
+        } catch (e: SecurityException) {
+            DebugLog.w("RecorderClient", "phone video permission denied", e)
         } catch (e: IllegalStateException) {
             DebugLog.w("RecorderClient", "phone video not started", e)
         }
