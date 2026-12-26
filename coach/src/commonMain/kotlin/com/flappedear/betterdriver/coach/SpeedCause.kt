@@ -37,7 +37,7 @@ fun speedCause(
 
 /**
  * Whether the [last] pass still needs [cause] ([speedCause] of the usual pass, FBBD-410): [stillNeeds],
- * and for a gear the faster pass was in, [last] still in a higher one.
+ * or the exact gear inferred from the faster pass, still safe at the speed of [last].
  */
 @Suppress("LongParameterList") // As stillNeeds.
 fun stillNeedsCause(
@@ -48,16 +48,15 @@ fun stillNeedsCause(
     plannedGear: Int? = null,
     gearbox: Gearbox? = null,
 ): Boolean = stillNeeds(cause, last, target, corner, plannedGear, gearbox) ||
-    (cause is Advice.Gear && targetGear(last, target, gearbox)?.let { it <= cause.gear } == true)
+    (cause is Advice.Gear && targetGear(last, target, gearbox) == cause.gear)
 
 /**
  * The gear [target] was in at its slowest point by [gearbox], when lower than [pass]'s there (Arek,
- * 1 Dec 2026: "a może niższy bieg?"); null without the engine speed on both.
+ * 1 Dec 2026: "a może niższy bieg?"). Apply the same exit reserve as for a planned downshift.
  */
 fun targetGear(pass: CornerPass, target: CornerPass, gearbox: Gearbox?): Int? {
-    fun gearOf(p: CornerPass) = p.apexRpm?.let { gearbox?.gearAt(it, p.minKmh / KmhPerMps) }
-    val now = gearOf(pass) ?: return null
-    return gearOf(target)?.takeIf { it < now }
+    val candidate = target.apexRpm?.let { gearbox?.gearAt(it, target.minKmh / KmhPerMps) }
+    return gearChange(pass, candidate, gearbox)
 }
 
 private const val KmhPerMps = 3.6
