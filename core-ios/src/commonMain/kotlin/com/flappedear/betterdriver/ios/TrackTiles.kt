@@ -100,7 +100,7 @@ object TrackTiles {
     fun reset(setup: Setup, carId: String?): Setup = setup.resetTiles(carId)
 
     private fun value(ch: Channel, live: LiveSnapshot?, timing: LiveTimingState?): String? {
-        // The receiver's last speed stays known after the fix is lost; it is not the car's speed now.
+        // Each channel expires independently. A lost position also hides both readings.
         val fix = live?.takeIf { it.gnss == GnssState.Ok }
         return when (val id = ch.id) {
             TileIds.SPEED -> fix?.speedKmh?.roundToInt()?.toString()
