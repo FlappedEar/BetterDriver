@@ -49,6 +49,12 @@ class SettingsCoreTest {
     }
 
     @Test
+    fun manualVoiceTestIsNeutralInBothLanguages() {
+        assertEquals("This is a voice test.", SettingsCore.sampleCue(CoachLanguage.English))
+        assertEquals("To jest próba głosu.", SettingsCore.sampleCue(CoachLanguage.Polish))
+    }
+
+    @Test
     fun theDelayIosReportsReplacesTheSetOne() {
         val set = SettingsCore.withDelay(SettingsCore.coachSettings(null), 300)
         assertEquals(180, SettingsCore.sessionCoach(set, 180).audioDelayMillis)

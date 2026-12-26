@@ -104,7 +104,8 @@ and lap times are not counted as cues to carry out.
   ▶ plays a sample. **More voices in Android settings** opens Android's text-to-speech settings
   to download more.
 - **Speed** (0.8× to 1.5×) and **Pitch** (0.7× to 1.3×).
-- **Test voice** says a sample cue on the current audio output.
+- **Test voice** lets you check the current audio output while parked. On iPhone the
+  test uses a neutral phrase and is only available outside a recording.
 - **Advanced › Voice playback**: **Pre-rendered** says each word and number from clips made at
   the start of a coached session, so a cue starts sooner but sounds more clipped; **Live** speaks
   each cue whole.
