@@ -2,10 +2,14 @@
 
 package com.flappedear.betterdriver.transfer
 
+import com.flappedear.betterdriver.io.CoreFiles
+import com.flappedear.betterdriver.io.withFolderLock
 import com.flappedear.betterdriver.recorder.store.SessionState
 import com.flappedear.betterdriver.recorder.store.SessionStore
 import com.flappedear.betterdriver.timing.track.Track
+import com.flappedear.betterdriver.timing.track.TrackJson
 import com.flappedear.betterdriver.timing.track.iosTrackStore
+import com.flappedear.betterdriver.timing.track.storedOver
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -25,8 +29,11 @@ import platform.posix.fopen
 import platform.posix.fread
 import platform.posix.fsync
 import platform.posix.fwrite
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
 
 private const val ReadBytes = 1 shl 16
+private const val InstallPrefix = "install-"
 private const val OldPrefix = "old-"
 private const val InPrefix = "in-"
 
@@ -105,15 +112,24 @@ class SessionInbox(
         val target = target(received)
         val here = fm.fileExistsAtPath(target)
         try {
-            when {
-                !here -> move(received.sessionDir, target)
-                replace -> swap(received.sessionDir, target)
+            if (here && !replace) return false
+            // A lock does not stop a rename: never move a recording out from under its writer.
+            if (here && SessionStore(sessionsRoot).state(target) == SessionState.RECORDING) {
+                throw ImportFileException("${received.session.sessionId} is still recording")
             }
-            if (!here || replace) tracks.keep(received.session, replaceTrack)
+            val install = Install(stagingRoot, sessionsRoot, received.session.sessionId)
+            val track = received.session.track
+            if (track == null || !SessionEntryLimits.validSessionId(track.id)) {
+                install.publish(received.sessionDir, here, null)
+            } else {
+                withFolderLock(tracksRoot) {
+                    install.publish(received.sessionDir, here, tracks.prepare(track, replaceTrack))
+                }
+            }
         } finally {
             discard(received)
         }
-        return !here || replace
+        return true
     }
 
     /** Drops a received session that will not be added. */
@@ -129,6 +145,13 @@ class SessionInbox(
         var restored = false
         val names = fm.contentsOfDirectoryAtPath(stagingRoot, null)?.filterIsInstance<String>().orEmpty()
         for (name in names) {
+            if (name.startsWith(InstallPrefix)) {
+                val id = name.removePrefix(InstallPrefix)
+                if (SessionEntryLimits.validSessionId(id)) {
+                    restored = Install(stagingRoot, sessionsRoot, id).recover() || restored
+                }
+                continue
+            }
             val id = name.removePrefix(OldPrefix)
             val target = "$sessionsRoot/$id"
             if (name.startsWith(OldPrefix) && SessionEntryLimits.validSessionId(id) && !fm.fileExistsAtPath(target)) {
@@ -141,27 +164,6 @@ class SessionInbox(
     }
 
     private fun target(received: ReceivedBundle) = "$sessionsRoot/${received.session.sessionId}"
-
-    private fun swap(incoming: String, target: String) {
-        // A lock does not stop a rename: the recorder would go on writing into a deleted folder.
-        if (SessionStore(sessionsRoot).state(target) == SessionState.RECORDING) {
-            throw ImportFileException("${target.substringAfterLast('/')} is still recording")
-        }
-        val old = "$stagingRoot/$OldPrefix${target.substringAfterLast('/')}"
-        move(target, old)
-        try {
-            move(incoming, target)
-        } catch (e: ImportFileException) {
-            move(old, target)
-            throw e
-        }
-        fm.removeItemAtPath(old, null)
-    }
-
-    private fun move(from: String, to: String) {
-        mkdirs(to.substringBeforeLast('/'))
-        if (!fm.moveItemAtPath(from, to, null)) throw ImportFileException("could not move $from to $to")
-    }
 
     /** The staged session folder, written one file at a time. */
     private inner class Staging(private val dir: String, private val volume: String) : StagingFiles {
@@ -213,8 +215,61 @@ internal fun sizeOf(path: String): Long =
     (NSFileManager.defaultManager.attributesOfItemAtPath(path, null)?.get(NSFileSize) as? NSNumber)?.longLongValue
         ?: throw ImportFileException("cannot read $path")
 
+/**
+ * A replacement keeps the previous directory, video included, until the track rename commits both
+ * files (FBBD-552). The prepared track doubles as the pending marker. No second write is required
+ * after the rename. Without a track change the session rename itself commits the import.
+ */
+private class Install(staging: String, sessions: String, id: String) {
+    private val dir = "$staging/$InstallPrefix$id"
+    private val incoming = "$dir/incoming"
+    private val old = "$dir/previous"
+    private val pending = "$dir/track"
+    private val target = "$sessions/$id"
+    private val fm get() = NSFileManager.defaultManager
+
+    fun publish(session: String, replacing: Boolean, track: TrackChange?) {
+        if (CoreFiles.exists(dir)) throw ImportFileException("Unfinished import. Restart the app before trying again.")
+        mkdirs(dir)
+        try {
+            move(session, incoming)
+            if (track != null) CoreFiles.writeTextAtomically(pending, track.text)
+            if (replacing) move(target, old)
+            move(incoming, target)
+            if (track != null && !CoreFiles.move(pending, track.destination)) {
+                throw ImportFileException("Could not save the track. Session not imported.")
+            }
+        } finally {
+            recover()
+        }
+    }
+
+    /** Repeatable after a kill, including during rollback. Never discard an unrestored original. */
+    fun recover(): Boolean {
+        if (CoreFiles.isFile(pending) && !withdraw()) return false
+        val restore = CoreFiles.exists(old) && !CoreFiles.exists(target)
+        val recovered = restore && fm.moveItemAtPath(old, target, null)
+        if (!restore || recovered) fm.removeItemAtPath(dir, null)
+        return recovered
+    }
+
+    private fun withdraw(): Boolean {
+        val installed = !CoreFiles.exists(incoming) && CoreFiles.exists(target)
+        if (installed && !fm.moveItemAtPath(target, incoming, null)) return false
+        // Remove the marker first, so interruption during cleanup cannot undo this rollback.
+        return CoreFiles.delete(pending)
+    }
+
+    private fun move(from: String, to: String) {
+        mkdirs(to.substringBeforeLast('/'))
+        if (!fm.moveItemAtPath(from, to, null)) throw ImportFileException("could not move $from to $to")
+    }
+}
+
+private data class TrackChange(val destination: String, val text: String)
+
 /** The saved tracks in [root], kept by the TrackStore Android uses (FBBD-359). */
-private class TrackFiles(root: String) {
+private class TrackFiles(private val root: String) {
     private val store = iosTrackStore(root)
 
     @Suppress("TooGenericExceptionCaught") // A track that cannot be read is none, never a crash in Swift.
@@ -224,17 +279,13 @@ private class TrackFiles(root: String) {
         null
     }
 
-    /**
-     * Keeps the session's track if none of its id is saved, or over the saved one with [replace], as
-     * Android's import stores it: the next revision, with the driver's corner corrections if it
-     * carries them (FBBD-179).
-     */
-    fun keep(session: ReceivedSession, replace: Boolean) {
-        val track = session.track ?: return
-        if (!SessionEntryLimits.validSessionId(track.id)) return
-        if (replace || store.get(track.id) == null) {
-            store.save(track, adoptIdentity = carriesCorrectionsOf(track))
-        }
+    /** Same revision and identity rules as TrackStore.save, under the same lock through publish. */
+    @OptIn(ExperimentalTime::class)
+    fun prepare(track: Track, replace: Boolean): TrackChange? {
+        val existing = store.get(track.id)
+        if (existing != null && !replace) return null
+        val stored = track.storedOver(existing, Clock.System.now().toEpochMilliseconds(), carriesCorrectionsOf(track))
+        return TrackChange("$root/${track.id}.track.json", TrackJson.encode(stored))
     }
 }
 
