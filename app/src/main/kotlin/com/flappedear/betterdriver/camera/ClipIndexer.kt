@@ -59,8 +59,10 @@ internal class ClipIndexer(private val index: VideoIndex) {
 
     private val io = Executors.newSingleThreadExecutor { Thread(it, "clip-index").apply { isDaemon = true } }
     private val clips = HashMap<String, Clip>()
+    val export = CameraExport(index, io)
 
     fun started(file: String, nowMicros: Long) {
+        export.started(file)
         clips[file] = Clip(nowMicros)
         write(file, nowMicros)
     }
@@ -84,6 +86,7 @@ internal class ClipIndexer(private val index: VideoIndex) {
     fun finished(file: String, mediaMicros: Long) {
         val c = clips[file] ?: return
         if (mediaMicros > 0) c.duration = mediaMicros
+        export.finished(file, c.duration)
         try {
             write(file, Long.MAX_VALUE)?.get(FinishWriteMs, TimeUnit.MILLISECONDS)
         } catch (e: Exception) {
@@ -91,8 +94,14 @@ internal class ClipIndexer(private val index: VideoIndex) {
         }
     }
 
+    /** The wide recorder deletes its last file when it did not finish with usable data. */
+    fun endWideFile(file: String, mediaMicros: Long, hadData: Boolean) {
+        if (hadData) finished(file, mediaMicros) else lost(file)
+    }
+
     /** [file] could not be finished and is gone: it leaves the index. */
     fun lost(file: String) {
+        export.lost(file)
         clips.remove(file)
         io.submit(Runnable {
             try {

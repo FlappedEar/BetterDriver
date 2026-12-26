@@ -4,6 +4,8 @@ import com.flappedear.betterdriver.recorder.SessionInfo
 import com.flappedear.betterdriver.recorder.store.SessionFiles
 import com.flappedear.betterdriver.recorder.store.SessionState
 import com.flappedear.betterdriver.recorder.store.SessionStore
+import com.flappedear.betterdriver.recorder.video.PhoneVideoExport
+import com.flappedear.betterdriver.recorder.video.VideoFiles
 import com.flappedear.betterdriver.timing.track.Track
 import com.flappedear.betterdriver.timing.track.TrackFormatException
 import com.flappedear.betterdriver.timing.track.TrackJson
@@ -54,7 +56,9 @@ object SessionBundle {
      */
     fun write(store: SessionStore, sessionDir: File, track: Track?, out: OutputStream, onBytes: (Int) -> Unit = {}) {
         if (store.state(sessionDir) == SessionState.RECORDING) throw IOException("the session is still recording")
+        PhoneVideoExport.awaitReady(sessionDir, timeoutMs = 0)
         val files = contents(sessionDir)
+        val initial = videoFiles(files)
         if (files.none { it.first == SessionFiles.META }) throw IOException("${sessionDir.name} has no metadata")
         val writer = BundleWriter(out)
         val header = Properties().apply {
@@ -72,9 +76,20 @@ object SessionBundle {
         for ((path, file) in files) {
             file.inputStream().use { writer.file(SessionPrefix + path, file.length(), it, onBytes) }
         }
+        // Never seal a valid bundle around a prefix if video or the clip index changed during copy.
+        verifyVideo(sessionDir, initial)
         writer.finish()
         out.flush()
     }
+
+    private fun verifyVideo(dir: File, initial: Map<String, Pair<Long, Long>>) {
+        PhoneVideoExport.awaitReady(dir, timeoutMs = 0)
+        if (initial != videoFiles(contents(dir))) throw IOException("Video changed. Try again later.")
+    }
+
+    private fun videoFiles(files: List<Pair<String, File>>) = files
+        .filter { it.first.startsWith(VideoFiles.DIR + "/") }
+        .associate { (name, file) -> name to (file.length() to file.lastModified()) }
 
     /** A session in a bundle, unpacked into a staging folder and checked, not yet in the session list. */
     data class Received(

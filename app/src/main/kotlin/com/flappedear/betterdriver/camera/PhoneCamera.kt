@@ -53,6 +53,7 @@ import com.flappedear.betterdriver.setup.VideoMode
 import com.flappedear.betterdriver.setup.VideoSize
 import com.flappedear.betterdriver.video.VideoIndex
 import java.io.File
+import java.io.IOException
 
 private const val NanosPerMicro = 1_000L
 
@@ -271,6 +272,13 @@ class PhoneCamera(
     override fun start(sink: VideoSink) {
         this.sink = sink
         dir.mkdirs()
+        try {
+            clips.export.begin()
+        } catch (e: IOException) {
+            DebugLog.w(Tag, "cannot mark phone video pending", e)
+            sink.status(PhoneVideoAlert.STATUS_ERROR, ok = false)
+            return
+        }
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener({
             try {
@@ -324,6 +332,7 @@ class PhoneCamera(
             w != null -> w.stop()
             else -> unbindOwn(provider, bound)
         }
+        stoppedIfIdle()
     }
 
     /**
@@ -338,9 +347,9 @@ class PhoneCamera(
 
     private fun stoppedIfIdle() {
         if (!stopping || recording != null || wide != null) return
-        val finished = whenStopped ?: return
+        val finished = whenStopped
         whenStopped = null
-        finished()
+        clips.export.stop { if (finished != null) main.post { finished() } }
     }
 
     /** The ladder steps the back camera supports. */
@@ -503,7 +512,10 @@ class PhoneCamera(
             main.postDelayed(ticker, WideSyncMs)
         }
 
+        override fun closed(file: File) = clips.export.closed(file.name)
+
         override fun handedOver(file: File, mediaMicros: Long, next: File) {
+            clips.export.handedOver(file.name)
             clips.finished(file.name, mediaMicros)
             sink.stopped(file.name, sink.nowMicros(), "file_full")
             DebugLog.i(Tag, "${file.name} ended: file_full")
@@ -520,7 +532,7 @@ class PhoneCamera(
             main.removeCallbacks(ticker)
             wide = null
             val announced = name == file.name
-            if (announced) clips.finished(file.name, mediaMicros)
+            if (announced) clips.endWideFile(file.name, mediaMicros, hadData)
             if (error != null) DebugLog.w(Tag, "own encoder: $error")
             when {
                 error != null && !hadData && !stopping && endReason == "user" -> refused(file, announced)

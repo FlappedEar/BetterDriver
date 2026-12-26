@@ -54,11 +54,14 @@ internal class WideRecorder(
         /** [file] is recording; its first frame may still be on its way. */
         fun started(file: File)
 
-        /** [file] is full and finished, and [next] has taken over without closing the camera. */
+        /** [next] has taken over. The previous muxer may still be closing on another thread. */
         fun handedOver(file: File, mediaMicros: Long, next: File)
 
         /** [file], already handed over, could not be finished ([error]) and has been deleted. */
         fun lost(file: File, error: String)
+
+        /** The muxer of a handed-over file has closed, successfully or after reporting [lost]. */
+        fun closed(file: File) = Unit
 
         /**
          * Recording ended and the camera is closed. [error] is null for a stop that was asked for or a
@@ -161,7 +164,10 @@ internal class WideRecorder(
             // An MP4 that was not finished cannot be played: it leaves the session, as the last one would.
             if (error != null) {
                 file.delete()
-                main.post { listener.lost(file, error) }
+            }
+            main.post {
+                if (error != null) listener.lost(file, error)
+                listener.closed(file)
             }
         }
 
