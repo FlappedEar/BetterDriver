@@ -80,6 +80,12 @@ final class AppLogTests: XCTestCase {
     func testTheShareZipHoldsTheLog() throws {
         let log = LogWriter(dir: dir, echo: false)
         log.write("I", "A", "for the zip")
+        log.flush()
+        let marker = "fake-map-key-" + UUID().uuidString
+        let keyFiles = ["google-maps.key", "maptiler.key"]
+        for name in keyFiles {
+            try marker.write(to: dir.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
         let zip = try LogShare.prepare(log: log)
         let size = try zip.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
         XCTAssertEqual(zip.pathExtension, "zip")
@@ -88,6 +94,10 @@ final class AppLogTests: XCTestCase {
         // directory, so each file is named in it.
         let bytes = try Data(contentsOf: zip)
         XCTAssertEqual(bytes.prefix(2), Data("PK".utf8), "not a zip")
+        for name in keyFiles {
+            XCTAssertNil(bytes.range(of: Data(name.utf8)))
+        }
+        XCTAssertFalse(try String(contentsOf: log.file, encoding: .utf8).contains(marker))
         for name in ["device.txt", "oslog.txt", log.file.lastPathComponent] {
             XCTAssertNotNil(bytes.range(of: Data(name.utf8)), "no \(name) in the zip")
         }
