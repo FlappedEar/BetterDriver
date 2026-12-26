@@ -105,26 +105,30 @@ internal class CoachLink(
         // Read before the coach is known, so the pedal value is there for the first fix.
         val fix = reader.read(set)
         val m = coach ?: return
-        // The track is detected at the first position; until the coach knows it there is nothing to coach.
         if (trackSentTo !== m) sendTrack(m)
-        if (fix != null && trackSentTo === m && atSavedTrack) {
-            send(m, CoachProtocol.MSG_FIX) {
-                putLong(CoachProtocol.T_US, fix.tMicros)
-                putDouble(CoachProtocol.LAT, fix.lat)
-                putDouble(CoachProtocol.LON, fix.lon)
-                putDouble(CoachProtocol.SPEED, fix.speedKmh ?: Double.NaN)
-                putLong(CoachProtocol.FIX_AGE_US, fixAge?.micros ?: 0L)
-                putDouble(CoachProtocol.THROTTLE, fix.throttlePct ?: Double.NaN)
-                putDouble(CoachProtocol.STEERING, fix.steerDeg ?: Double.NaN)
-                putDouble(CoachProtocol.RPM, fix.rpm ?: Double.NaN)
-            }
+        if (fix != null && trackSentTo === m && atSavedTrack) sendFix(m, fix)
+    }
+
+    private fun sendFix(m: Messenger, fix: CoachFix) {
+        send(m, CoachProtocol.MSG_FIX) {
+            putLong(CoachProtocol.T_US, fix.tMicros)
+            putDouble(CoachProtocol.LAT, fix.lat)
+            putDouble(CoachProtocol.LON, fix.lon)
+            putDouble(CoachProtocol.SPEED, fix.speedKmh ?: Double.NaN)
+            putLong(CoachProtocol.FIX_AGE_US, fixAge?.micros ?: 0L)
+            putDouble(CoachProtocol.THROTTLE, fix.throttlePct ?: Double.NaN)
+            putDouble(CoachProtocol.STEERING, fix.steerDeg ?: Double.NaN)
+            putDouble(CoachProtocol.RPM, fix.rpm ?: Double.NaN)
         }
     }
 
     private fun sendTrack(m: Messenger) {
         val found = timing.detection ?: return
         send(m, CoachProtocol.MSG_TRACK) {
-            (found as? TrackDetection.Saved)?.let { putString(CoachProtocol.TRACK_ID, it.track.id) }
+            (found as? TrackDetection.Saved)?.let {
+                putString(CoachProtocol.TRACK_ID, it.track.id)
+                putDoubleArray(CoachProtocol.APPROACH, CoachProtocol.pack(timing.takeApproach()))
+            }
         }
         atSavedTrack = found is TrackDetection.Saved
         trackSentTo = m

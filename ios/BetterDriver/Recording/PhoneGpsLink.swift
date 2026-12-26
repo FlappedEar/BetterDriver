@@ -59,14 +59,18 @@ final class PhoneGpsLink: NSObject, CLLocationManagerDelegate {
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard running else { return }
         for location in locations where location.horizontalAccuracy >= 0 {
-            sink.submit(set: Self.sampleSet(location, nowMicros: sink.nowMicros(), now: Date()))
+            guard let set = Self.sampleSet(location, nowMicros: sink.nowMicros(), now: Date()) else { continue }
+            sink.submit(set: set)
+            onState(.fix)
         }
-        onState(.fix)
     }
 
     /// [location] as the set the recorder stores, stamped [now] less the position's age.
-    static func sampleSet(_ location: CLLocation, nowMicros: Int64, now: Date) -> SampleSet {
-        let ageMicros = Int64((now.timeIntervalSince(location.timestamp) * 1_000_000).rounded())
+    static func sampleSet(_ location: CLLocation, nowMicros: Int64, now: Date) -> SampleSet? {
+        let age = now.timeIntervalSince(location.timestamp)
+        guard age >= 0, let ageMicros = Int64(exactly: (age * 1_000_000).rounded()),
+              let measured = PhoneGnssKt.phoneFixMicrosByAge(nowMicros: nowMicros, ageMicros: ageMicros)
+        else { return nil }
         let fix = PhoneFix(
             lat: location.coordinate.latitude,
             lon: location.coordinate.longitude,
@@ -78,10 +82,7 @@ final class PhoneGpsLink: NSObject, CLLocationManagerDelegate {
             // iOS does not say how many satellites it used.
             satellites: nil
         )
-        return PhoneGnssKt.phoneFixSet(
-            tMicros: PhoneGnssKt.phoneFixMicrosByAge(nowMicros: nowMicros, ageMicros: ageMicros),
-            fix: fix
-        )
+        return PhoneGnssKt.measuredPhoneFix(tMicros: measured.int64Value, nowMicros: nowMicros, fix: fix)
     }
 }
 

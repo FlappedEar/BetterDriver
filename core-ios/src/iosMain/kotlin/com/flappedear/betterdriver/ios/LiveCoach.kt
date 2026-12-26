@@ -27,6 +27,7 @@ import com.flappedear.betterdriver.recorder.store.SessionStore
 import com.flappedear.betterdriver.recorder.store.StoredSession
 import com.flappedear.betterdriver.timing.geo.GeoPoint
 import com.flappedear.betterdriver.timing.live.LapKind
+import com.flappedear.betterdriver.timing.live.SessionTiming
 import com.flappedear.betterdriver.timing.geo.distanceMeters
 import com.flappedear.betterdriver.timing.track.Track
 import com.flappedear.betterdriver.timing.track.TrackDetection
@@ -148,12 +149,14 @@ class LiveCoach internal constructor(
      * A fix of the recording and the place it is at; called with the recording's live lock held, so
      * the fixes come in order. Never blocks: the work is queued.
      */
-    internal fun onFix(fix: CoachFix?, detection: TrackDetection?) {
-        if (!placed && detection != null) {
+    internal fun onFix(fix: CoachFix?, timing: SessionTiming) {
+        if (!placed) {
+            val detection = timing.detection ?: return
             placed = true
             val saved = (detection as? TrackDetection.Saved)?.track
             atSavedTrack = saved != null
-            queued { run.start(saved) }
+            val previous = timing.takeApproach()
+            queued { run.start(saved, previous) }
         }
         if (fix != null && atSavedTrack) queued { run.fix(fix) }
     }

@@ -155,7 +155,7 @@ class LiveSession private constructor(
             fixAge?.add(set)
             val age = fixAge?.micros ?: 0L
             val fix = coachReader.read(set)?.let { if (age > 0L) it.copy(ageMicros = age) else it }
-            coach?.onFix(fix, timing.detection)
+            coach?.onFix(fix, timing)
         }
     }
 

@@ -102,7 +102,7 @@ class LiveCoachTest {
 
         val events = SessionStore(sessions).read(session.id).events
         val cues = events.filter { it.kind == CoachEvents.CUE }
-        assertTrue(cues.isNotEmpty(), "events: ${events.map { it.kind }}")
+        assertEquals(3, cues.size, "three timed laps even with the start on the first fix")
         assertTrue(cues.all { "kind=LapTime" in it.text }, cues.joinToString { it.text })
         assertEquals(cues.size, speaker.said.size)
         val voice = events.filter { it.kind == CoachEvents.VOICE }
@@ -110,6 +110,22 @@ class LiveCoachTest {
         assertTrue("seq=1 path=live" in voice.first().text, voice.first().text)
         assertTrue("out_delay_ms=120 out_delay_src=measured" in voice.first().text, voice.first().text)
         assertEquals(cues.size, events.count { it.kind == CoachEvents.VOICE_END && "end=done" in it.text })
+    }
+
+    @Test
+    fun aSharedStartConfirmedAtTheFirstSectorStillTimesTheWholeFirstLap() {
+        // Only the second layout has a line across the north side, 10 seconds after the start.
+        val north = GeoPoint(gnss.centerLat + gnss.radiusM / 111_320.0, gnss.centerLon)
+        val alternate = ring.copy(id = "alternate", sectorLines = listOf(TrackLine.across(north, 270.0)))
+        NSString.create(string = TrackJson.encode(alternate))
+            .writeToFile("$tracks/alternate.json", true, NSUTF8StringEncoding, null)
+        val speaker = Speaker()
+        val session = coachedSession(coachSettings(polish = false, audioDelayMillis = 0), speaker)
+        session.stop()
+        val events = SessionStore(sessions).read(session.id).events
+        assertTrue(events.any { it.kind == "track" && it.text.startsWith("saved alternate ") })
+        assertEquals(3, events.count { it.kind == CoachEvents.CUE && "kind=LapTime" in it.text })
+        assertEquals(3, speaker.said.size)
     }
 
     @Test

@@ -3,10 +3,10 @@ package com.flappedear.betterdriver.timing.live
 import com.flappedear.betterdriver.recorder.RecorderListener
 import com.flappedear.betterdriver.recorder.SampleSet
 import com.flappedear.betterdriver.timing.circuits.CircuitList
-import com.flappedear.betterdriver.timing.geo.GeoPoint
+import com.flappedear.betterdriver.timing.geo.MaxLatitude
+import com.flappedear.betterdriver.timing.geo.MaxLongitude
 import com.flappedear.betterdriver.timing.track.Track
 import com.flappedear.betterdriver.timing.track.TrackDetection
-import com.flappedear.betterdriver.timing.track.detectTrack
 import com.flappedear.betterdriver.timing.track.findSessionLoop
 import com.flappedear.betterdriver.timing.track.proposeTrack
 import kotlin.concurrent.Volatile
@@ -25,10 +25,9 @@ class TimingListener(track: Track, private val onState: (LiveTimingState) -> Uni
 }
 
 /**
- * Live timing for a whole recording (FBBD-55, FBBD-12). At the first position it picks the track
- * from [tracks] (read then, so lines saved just before the outing count) and [directory]; if that
- * is a saved track with a start/finish line, every later fix is timed against it. The result is
- * fixed for the outing. [onDetected] runs once, on the listener thread. [onLap] gets each finished
+ * Live timing for a whole recording (FBBD-55, FBBD-12). Read [tracks] on the first position.
+ * Confirm the place with consecutive positions and, for timing, a forward line crossing (FBBD-549).
+ * The result is fixed for the outing. [onDetected] runs once, on the listener thread. [onLap] gets each finished
  * lap with the predicted lap time the track screen showed on the fix before its line, for the
  * session's validation report (FBBD-183).
  *
@@ -64,24 +63,38 @@ class SessionTiming(
         private set
 
     private var timing: LiveTiming? = null
+    private var confirming: TrackConfirmation? = null
+    private var approach = emptyList<Fix>()
+
+    /** Initialises the coach's timer with exactly the same positions, excluding the current live fix. */
+    fun takeApproach(): List<Fix> = approach.also { approach = emptyList() }
 
     // Fixes kept while looking for a loop: one per KeepEveryMicros, at most MaxKeptFixes.
     private var looking: LoopSearch? = null
 
     override fun onSamples(set: SampleSet) {
-        val fix = set.toFix() ?: return
-        if (detection == null) {
-            val saved = tracks()
-            val found = detectTrack(GeoPoint(fix.lat, fix.lon), saved, directory)
-            val track = (found as? TrackDetection.Saved)?.track?.takeIf { it.timeable }
-            timing = track?.let { LiveTiming(it) }
-            state = timing?.state
-            // A point-to-point track without its finish is left alone, as proposeTrack does.
-            val pointToPoint = (found as? TrackDetection.Saved)?.track?.pointToPoint == true
-            if (track == null && !pointToPoint) looking = LoopSearch(saved, directory)
-            detection = found
-            onDetected(found)
-        }
+        val fix = set.toFix()?.takeIf {
+            it.tMicros >= 0 && it.lat in -MaxLatitude..MaxLatitude && it.lon in -MaxLongitude..MaxLongitude
+        } ?: return
+        if (detection == null) confirm(fix) else follow(fix)
+    }
+
+    private fun confirm(fix: Fix) {
+        val choice = confirming ?: TrackConfirmation(tracks(), directory).also { confirming = it }
+        val found = choice.offer(fix) ?: return
+        val track = (found as? TrackDetection.Saved)?.track
+        timing = track?.takeIf { it.timeable }?.let { LiveTiming(it) }
+        // A point-to-point track without its finish is left alone, as proposeTrack does.
+        if (timing == null && track?.pointToPoint != true) looking = LoopSearch(choice.saved, directory)
+        confirming = null
+        if (timing != null) approach = choice.fixes.dropLast(1)
+        detection = found
+        onDetected(found)
+        // Retain the crossing that identified the track, including a start on the very first fix.
+        choice.fixes.forEach(::follow)
+    }
+
+    private fun follow(fix: Fix) {
         timing?.let { t -> state = time(t, fix, state?.predictedMillis) }
         looking?.let { search ->
             val made = search.offer(fix) ?: return

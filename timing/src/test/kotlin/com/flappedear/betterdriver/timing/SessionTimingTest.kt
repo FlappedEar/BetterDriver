@@ -4,7 +4,9 @@ package com.flappedear.betterdriver.timing
 
 import com.flappedear.betterdriver.recorder.ChannelValue
 import com.flappedear.betterdriver.recorder.GnssChannels
+import com.flappedear.betterdriver.recorder.PhoneFix
 import com.flappedear.betterdriver.recorder.SampleSet
+import com.flappedear.betterdriver.recorder.phoneFixSet
 import com.flappedear.betterdriver.recorder.fake.FakeGnss
 import com.flappedear.betterdriver.timing.circuits.Circuit
 import com.flappedear.betterdriver.timing.circuits.CircuitList
@@ -104,7 +106,75 @@ class SessionTimingTest {
         )
         assertNull(timing.detection)
         timing.onSamples(SampleSet(2, gnss.fix(0)))
+        assertNull(timing.detection)
+        timing.onSamples(SampleSet(40_002, gnss.fix(1)))
+        assertNull(timing.detection)
+        timing.onSamples(SampleSet(80_002, gnss.fix(2)))
         assertIs<TrackDetection.Saved>(timing.detection)
+    }
+
+    private fun position(t: Long, lat: Double, lon: Double = 16.8) =
+        phoneFixSet(t, PhoneFix(lat, lon, 1_796_200_000_000L + t / 1_000, accuracyM = 2.0))
+
+    private fun north(id: String, lat: Double) = Track(
+        id, id, GeoPoint(lat, 16.8), startFinish = TrackLine.across(GeoPoint(lat, 16.8), 0.0),
+    )
+
+    @Test
+    fun aSingleFixAtAnotherTrackDoesNotLockTheSession() {
+        val a = north("a", 52.401)
+        val b = north("b", 52.400)
+        for (old in listOf(-1L, 250_000L)) {
+            val timing = SessionTiming({ listOf(a, b) }, CircuitList.Empty)
+            timing.onSamples(position(old, a.center.lat))
+            assertNull(timing.detection)
+            repeat(30) { n -> timing.onSamples(position(500_000L + n * 100_000L, 52.3999 + n * 0.00001)) }
+            assertEquals("b", assertIs<TrackDetection.Saved>(timing.detection).track.id)
+        }
+    }
+
+    @Test
+    fun sharingTheStartNeedsADistinguishingLine() {
+        val a = north("a", 52.4).copy(sectorLines = listOf(north("s1", 52.4004).startFinish!!))
+        val b = a.copy(id = "b", sectorLines = listOf(north("s2", 52.4002).startFinish!!))
+        for (order in listOf(listOf(a, b), listOf(b, a))) {
+            val timing = SessionTiming({ order }, CircuitList.Empty)
+            repeat(5) { n -> timing.onSamples(position(n * 200_000L, 52.39990 + n * 0.00005)) }
+            assertNull(timing.detection)
+            timing.onSamples(position(1_000_000, 52.40016))
+            timing.onSamples(position(1_200_000, 52.40021))
+            assertEquals("b", assertIs<TrackDetection.Saved>(timing.detection).track.id)
+            assertEquals((0..5).map { it * 200_000L }, timing.takeApproach().map { it.tMicros })
+            assertTrue(timing.takeApproach().isEmpty())
+        }
+    }
+
+    @Test
+    fun aSectorInTheFirstThreePositionsCountsOnlyAfterTheSharedStart() {
+        val a = north("a", 52.4).copy(sectorLines = listOf(north("before", 52.39996).startFinish!!))
+        val b = a.copy(id = "b", sectorLines = listOf(north("after", 52.40005).startFinish!!))
+        for (middle in listOf(52.40002, 52.40007)) {
+            val timing = SessionTiming({ listOf(a, b) }, CircuitList.Empty)
+            timing.onSamples(position(0, 52.3999))
+            timing.onSamples(position(500_000, middle))
+            assertNull(timing.detection)
+            timing.onSamples(position(1_000_000, 52.4001))
+            assertEquals("b", assertIs<TrackDetection.Saved>(timing.detection).track.id)
+        }
+    }
+
+    @Test
+    fun reversedOldOrDiscontinuousPositionsCannotConfirmACrossing() {
+        val timing = SessionTiming({ listOf(north("a", 52.4)) }, CircuitList.Empty)
+        timing.onSamples(position(0, 52.4001))
+        timing.onSamples(position(500_000, 52.3999))
+        timing.onSamples(position(400_000, 52.4001))
+        timing.onSamples(position(900_000, 52.3999))
+        assertNull(timing.detection)
+        timing.onSamples(position(6_000_000, 52.4001))
+        timing.onSamples(position(6_500_000, 52.4002))
+        timing.onSamples(position(7_000_000, 52.4003))
+        assertNull(timing.detection)
     }
 
     @Test
