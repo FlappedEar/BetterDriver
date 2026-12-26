@@ -81,6 +81,8 @@ fun SessionAnalysis.passValues(segmentId: String, lapIndex: Int): PassValues? {
         coastingSeconds = coasting?.seconds,
         coastingProvenance = coasting?.provenance.orEmpty(),
         confidence = confidence.lap(segmentId, lapIndex).level,
+        lineOffsetMeters = o.lineOffsetMeters,
+        gpsAccuracyMeters = o.gpsAccuracyMeters,
     )
 }
 

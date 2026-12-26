@@ -113,7 +113,7 @@ enum class TakeawayLesson {
 
     /**
      * Time between the usual and the best pass with no single measured difference: drive it as the
-     * best. [CornerTakeaway.noChange] says why: the same driving (the line), or too few passes.
+     * best. [CornerTakeaway.noChange] says why: similar readings or too few passes.
      */
     RepeatBest,
 
