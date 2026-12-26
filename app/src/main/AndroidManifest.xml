@@ -93,6 +93,9 @@
             android:foregroundServiceType="location|connectedDevice"
             android:process=":recorder" />
 
+        <!-- The recorder binds for the session, even with no visible activity. -->
+        <service android:name=".gopro.GoProSessionService" android:exported="false" />
+
         <!-- Own process too: a camera crash or hang never reaches the recorder (FBBD-21, FBBD-69). -->
         <service
             android:name=".camera.CameraService"

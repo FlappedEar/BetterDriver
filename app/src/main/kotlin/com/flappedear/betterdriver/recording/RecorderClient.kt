@@ -19,6 +19,7 @@ import com.flappedear.betterdriver.camera.CameraTestState
 import com.flappedear.betterdriver.coach.CoachStatus
 import com.flappedear.betterdriver.core.ble.hr.HeartRateStatus
 import com.flappedear.betterdriver.core.ble.tpms.TpmsStatus
+import com.flappedear.betterdriver.gopro.GoProBinding
 import com.flappedear.betterdriver.gopro.GoPros
 import com.flappedear.betterdriver.obd.ObdStatus
 import com.flappedear.betterdriver.recorder.live.LiveSnapshot
@@ -124,7 +125,7 @@ class RecorderClient private constructor(private val context: Context) {
         } else {
             null
         }
-        GoPros.get(context).onRecorderState(running?.sessionId, running?.startUtcMillis ?: 0L, startNanos)
+        GoPros.get(context).recorderRunning = running != null
         UiChecks.follow(live, startNanos)
     }
 
@@ -147,7 +148,7 @@ class RecorderClient private constructor(private val context: Context) {
             UiChecks.recorder = null
             val error = if (state.recording) "The recorder stopped unexpectedly. The session is saved." else state.error
             state = RecorderState(connected = false, error = error)
-            GoPros.get(context).onRecorderState(null, 0L, null)
+            GoPros.get(context).recorderRunning = false
             UiChecks.follow(null, null)
             Sessions.get(context).recoverAndRefresh()
         }
@@ -204,6 +205,7 @@ class RecorderClient private constructor(private val context: Context) {
             .setAction(RecorderProtocol.ACTION_START)
             .putExtra(RecorderProtocol.EXTRA_CAR, car)
             .putExtra(RecorderProtocol.EXTRA_TRACK, track)
+            .putExtra(GoProBinding.Enabled, GoPros.get(context).enabled())
             .putExtra(RecorderProtocol.EXTRA_RACEBOX_ADDRESS, gnss.address)
             .putExtra(RecorderProtocol.EXTRA_RACEBOX_NAME, gnss.name)
             .putExtra(RecorderProtocol.EXTRA_GNSS_DEMO, gnss.demo)
