@@ -1,8 +1,10 @@
 package com.flappedear.betterdriver.transfer
 
 import com.flappedear.betterdriver.io.CoreFiles
+import com.flappedear.betterdriver.io.Crc32
 import com.flappedear.betterdriver.io.IOException
 import com.flappedear.betterdriver.io.parseProperties
+import com.flappedear.betterdriver.io.withFolderLock
 import com.flappedear.betterdriver.recorder.store.SessionFileNames
 import com.flappedear.betterdriver.recorder.store.SessionFolders
 import com.flappedear.betterdriver.recorder.store.SessionState
@@ -286,11 +288,21 @@ class BackupRestorer(private val root: String, private val staging: String) {
         try {
             CoreFiles.deleteRecursively(work)
             if (!CoreFiles.mkdirs(newDir)) throw IOException("could not prepare the restore")
+            val tracks = CoreFiles.join(root, BackupFormat.Tracks)
+            val original = if (CoreFiles.isDirectory(tracks)) {
+                withFolderLock(tracks) { liveFiles() }
+            } else {
+                liveFiles()
+            }
             val result = prepare(backup, mode, BackupPrefs.kept(prefsHere))
             beforeCommit()
-            CoreFiles.writeTextAtomically(commitFile, mode.name)
-            committed = true
-            apply(writePrefs)
+            // TrackStore takes this same lock. No save can slip between the check and the swap.
+            withFolderLock(tracks) {
+                if (original != liveFiles()) throw IOException("Data changed during restore. Try again.")
+                CoreFiles.writeTextAtomically(commitFile, mode.name)
+                committed = true
+                apply(writePrefs)
+            }
             return result
         } finally {
             if (!committed) CoreFiles.deleteRecursively(work)
@@ -314,6 +326,27 @@ class BackupRestorer(private val root: String, private val staging: String) {
     /** Removes what an unfinished check or restore left behind. Not while one runs. */
     fun clearStaging() {
         if (!CoreFiles.isFile(commitFile)) CoreFiles.deleteRecursively(staging)
+    }
+
+    /**
+     * A change to anything a swap could overwrite invalidates the staged copy (FBBD-551).
+     * Include edits of the same size within one filesystem tick. Sessions are only added, never
+     * swapped, so this never reads session chunks or video. iOS also keeps writers out through reload.
+     */
+    private fun liveFiles(): Map<String, Int> = buildMap {
+        for (area in BackupFormat.SwappedAreas) {
+            collectFiles(CoreFiles.join(root, area), this)
+        }
+    }
+
+    private fun collectFiles(path: String, files: MutableMap<String, Int>) {
+        when {
+            CoreFiles.isDirectory(path) -> CoreFiles.list(path).forEach {
+                collectFiles(CoreFiles.join(path, it), files)
+            }
+            CoreFiles.isFile(path) && !path.endsWith(".tmp") && !path.endsWith(".lock") ->
+                files[path] = Crc32().apply { update(CoreFiles.readBytes(path)) }.value
+        }
     }
 
     private fun prepare(backup: StagedBackup, mode: RestoreMode, prefsHere: Map<String, Any>): RestoreResult {

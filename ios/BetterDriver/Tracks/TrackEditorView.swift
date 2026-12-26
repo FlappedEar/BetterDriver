@@ -46,7 +46,7 @@ final class EditorModel: ObservableObject {
     func store(_ edit: SegmentEdit?) {
         guard let edit, let expected = editor.corners.identity else { return }
         let id = editor.track.id
-        Task.detached {
+        RestoreGate.shared.write {
             let result = TracksModel.library.correct(id: id, expected: expected, edit: edit)
             await MainActor.run {
                 self.act { $0.corners.correctionStored(stored: result.track?.identity, applied: result.applied) }
@@ -57,9 +57,10 @@ final class EditorModel: ObservableObject {
 
     /// Stores the track; [done] gets false when it could not be written.
     func save(done: @escaping (Bool) -> Void) {
+        guard RestoreGate.shared.canWrite else { done(false); return }
         let sent = editor.track
         saving = true
-        Task.detached {
+        RestoreGate.shared.write {
             let stored = try? TracksModel.library.save(track: sent)
             await MainActor.run {
                 self.saving = false
@@ -219,7 +220,7 @@ struct TrackEditorView: View {
 
     private func delete() {
         let id = editor.track.id
-        Task.detached {
+        RestoreGate.shared.write {
             let gone = TracksModel.library.delete(id: id)
             await MainActor.run {
                 if gone {

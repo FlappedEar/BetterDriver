@@ -163,7 +163,7 @@ struct SessionView: View {
         failure = nil
         let id = session.id
         do {
-            let read = try await Task.detached(priority: .userInitiated) { try ReviewBridge.summary(id: id) }.value
+            let read = try await ReviewBridge.openSummary(id: id)
             summary = read
             compare = read.compare
             screen = read.screen
