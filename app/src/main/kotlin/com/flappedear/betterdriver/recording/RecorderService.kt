@@ -98,7 +98,7 @@ private fun gnssFrom(intent: Intent): GnssRef? = when {
  * and the Dragy Pro's IMU are not read (FBBD-116, FBBD-117). With the phone's own GPS it is the
  * phone's accelerometer, all three axes (its Z too): the phone sits any way up in its mount.
  */
-private fun accelIdsFor(gnss: GnssRef): Pair<Int, Int>? = when (gnss.type) {
+private val GnssRef.accelIds: Pair<Int, Int>? get() = when (type) {
     GnssType.RACEBOX -> RaceBoxChannels.ACCEL_X.id to RaceBoxChannels.ACCEL_Y.id
     GnssType.NMEA, GnssType.TCP -> RcChannels.ACCEL_X.id to RcChannels.ACCEL_Y.id
     GnssType.PHONE -> PhoneImuChannels.ACCEL_X.id to PhoneImuChannels.ACCEL_Y.id
@@ -111,7 +111,7 @@ private fun accelIdsFor(gnss: GnssRef): Pair<Int, Int>? = when (gnss.type) {
  */
 private fun fixAgeFor(gnss: GnssRef): LiveFixAge? {
     if (gnss.type == GnssType.PHONE) return null
-    return accelIdsFor(gnss)?.let { (x, y) -> receiverFixAge(x, y) }
+    return gnss.accelIds?.let { (x, y) -> receiverFixAge(x, y) }
 }
 
 private fun sensorsFrom(intent: Intent): List<SensorRef> =
@@ -119,6 +119,15 @@ private fun sensorsFrom(intent: Intent): List<SensorRef> =
 
 private fun wantedSensors(wanted: SharedPreferences): List<SensorRef> =
     wanted.getString(KeySensors, "").orEmpty().lines().mapNotNull(SensorRef::decode)
+
+private fun liveTracker(recording: Recording, gnss: GnssRef) = LiveTracker(
+    recording.id,
+    recording.info.startUtcMillis,
+    recording::nowMicros,
+    droppedSamples = { recording.droppedCount },
+    accelIds = gnss.accelIds,
+    accelZId = PhoneImuChannels.ACCEL_Z.id.takeIf { gnss.type == GnssType.PHONE },
+)
 
 /** Track and car, the ones that are known (UI-21 option B). */
 private fun notificationDetail(info: SessionInfo) =
@@ -154,6 +163,7 @@ class RecorderService : Service() {
     }
 
     private val main = Handler(Looper.getMainLooper())
+    private val owner = Executor { task -> check(main.post(task)) }
 
     /** Starts and stops run here, off the main thread: both touch the disk and stop can wait for the writer. */
     private val control = Executors.newSingleThreadExecutor { Thread(it, "recorder-control") }
@@ -201,6 +211,7 @@ class RecorderService : Service() {
     /** The stop's report waits for the camera's last file (FBBD-247). */
     private val afterVideo = AfterVideo({ r, ms -> main.postDelayed(r, ms) }, main::removeCallbacks)
 
+    /** Published and cleared only on main. The control thread reads it for START, STOP and undo. */
     @Volatile
     private var active: Active? = null
 
@@ -291,14 +302,7 @@ class RecorderService : Service() {
             )
             Recorder(store).startWith(info, undo = undoStart) { recording ->
                 logTo(recording, gnss.name)
-                val tracker = LiveTracker(
-                    recording.id,
-                    info.startUtcMillis,
-                    recording::nowMicros,
-                    droppedSamples = { recording.droppedCount },
-                    accelIds = accelIdsFor(gnss),
-                    accelZId = PhoneImuChannels.ACCEL_Z.id.takeIf { gnss.type == GnssType.PHONE },
-                )
+                val tracker = liveTracker(recording, gnss)
                 recording.listeners.add(tracker)
                 // The circuit list names circuits for tracks not saved yet (FBBD-79). Read at each start, so a
                 // newer one the UI process fetched since the last session is used.
@@ -311,16 +315,19 @@ class RecorderService : Service() {
                     CoachLink(this, recording.id, recording.startNanos, timing, clients.messenger, fixAgeFor(gnss))
                 }
                 listOfNotNull(coach, recordingWeather(recording, weatherFetch, gnss)).forEach(recording.listeners::add)
-                // Ends the recording here only when its writer has stopped, also for stops the recorder makes
-                // itself (storage full, write error), with the writer's reason (Audit A03).
-                val end = RecordingEnd(recording) { reason -> main.post { onEnded(recording, reason) } }
-                val device = DeviceChecks(this, recording).also { it.start() }
-                active = Active(recording, end, tracker, timing, coach, device)
+                // Publish and tear down on main, including when the writer has already stopped.
+                val running = RecordingEnd.register(recording, owner, { onEnded(recording, it) }) { end ->
+                    check(!control.isShutdown)
+                    val device = DeviceChecks(this, recording)
+                    active = Active(recording, end, tracker, timing, coach, device)
+                    if (recording.finalStatus == null) device.start()
+                }
+                if (!running) return@startWith false
                 carryOn(wanted, recording, restartOf.also { restartOf = null })
                 sources.forEach(recording::attach)
                 main.post {
                     // Already ended on its own (storage full): no wake lock or coach binding may outlive it.
-                    if (active?.recording !== recording) return@post
+                    if (active?.recording !== recording || recording.finalStatus != null) return@post
                     cameraStatus = null
                     coachStatus = CoachStatus.None
                     coach?.bind()
