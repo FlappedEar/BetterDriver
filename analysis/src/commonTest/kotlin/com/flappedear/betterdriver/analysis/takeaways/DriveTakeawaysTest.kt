@@ -70,6 +70,72 @@ class DriveTakeawaysTest {
     }
 
     @Test
+    fun anIncidentDoesNotBecomeTheTargetOrHaveNegativeCost() {
+        val turns = listOf(pass(1, 7.0, 14.0), pass(2, 7.3, 25.0), pass(3, 7.4, 24.0))
+        val turn = assertNotNull(cornerTakeaway("c2", "Corner 2", turns.reversed()))
+        assertEquals(2, turn.best.lapNumber)
+        assertEquals(7.35, assertNotNull(turn.typicalSeconds), 1e-9)
+        assertEquals(1, turn.incidents.single().lapNumber)
+        assertEquals(7.0, turn.incidentsToReview.single().seconds)
+        assertEquals(0.0, turn.incidentLossSeconds)
+        assertTrue(turn.passes.all { it.lossSeconds >= 0.0 })
+    }
+
+    @Test
+    fun aSuspectPassDoesNotOffsetAnotherIncidentOrMakeGoodPassesLookSlow() {
+        val passes = listOf(pass(1, 2.0, 0.0), pass(2, 7.3), pass(3, 7.4), pass(4, 9.0))
+        val turn = assertNotNull(cornerTakeaway("c2", "Corner 2", passes))
+        assertEquals(2, turn.best.lapNumber)
+        assertEquals(listOf(1, 4), turn.incidents.map { it.lapNumber })
+        assertEquals(1.65, turn.incidentLossSeconds, 1e-9)
+    }
+
+    @Test
+    fun comparableSlowHairpinsAreCleanButStopsAloneGiveNoReference() {
+        val stops = listOf(pass(1, 9.0, 0.0), pass(2, 9.2, 4.0))
+        assertNull(cornerTakeaway("c2", "Hairpin", stops))
+        assertNull(cornerTakeaway("c2", "Hairpin", listOf(pass(1, 2.0, 14.0), pass(2, 8.1, 13.0))))
+        val slow = listOf(pass(3, 8.0, 13.0), pass(4, 8.1, 14.0), pass(5, 8.2, 12.0))
+        val turn = assertNotNull(cornerTakeaway("c2", "Hairpin", stops + slow))
+        assertEquals(3, turn.best.lapNumber)
+        assertEquals(8.1, turn.typicalSeconds)
+        assertEquals(listOf(1, 2), turn.incidents.map { it.lapNumber })
+    }
+
+    @Test
+    fun checkDurationsAndConvertEachSpeedBeforeComparing() {
+        val turns = listOf(
+            pass(1, Double.NaN), pass(2, 0.0), pass(3, -1.0), pass(4, 3.0, Double.NaN),
+            pass(5, 7.0, 1.0).copy(speedUnit = "mph"),
+            pass(6, 7.4, 10.0).copy(speedUnit = "m/s"), pass(7, 7.4, 36.0),
+        )
+        val turn = assertNotNull(cornerTakeaway("c2", "Corner 2", turns))
+        assertEquals(6, turn.best.lapNumber)
+        assertEquals(5, turn.incidents.single().lapNumber)
+        assertEquals(0.0, assertNotNull(turn.speedGain), 1e-9)
+    }
+
+    @Test
+    fun aSharedUnconvertedUnitKeepsTheOriginalMeasurements() {
+        for (unit in listOf("kn", "")) {
+            val laps = listOf(pass(1, 7.0, 12.0), pass(2, 7.1, 10.0)).map { it.copy(speedUnit = unit) }
+            val corner = assertNotNull(cornerTakeaway("c2", "Corner 2", laps))
+            assertEquals(unit, corner.speedUnit)
+            assertEquals(12.0, corner.best.minimumSpeed)
+            assertEquals(11.0, corner.typicalMinimumSpeed)
+            assertEquals(1.0, corner.speedGain)
+        }
+    }
+
+    @Test
+    fun unsupportedUnitsAreNeverComparedWithKilometresPerHour() {
+        val passes = listOf(pass(1, 7.3, 5.0).copy(speedUnit = "kn"), pass(2, 7.0, 25.0))
+        val turn = assertNotNull(cornerTakeaway("c2", "Corner 2", passes))
+        assertEquals(25.0, turn.best.minimumSpeed)
+        assertNull(turn.speedGain)
+    }
+
+    @Test
     fun aStopIsAnIncidentWhateverTheTime() {
         val c = cornerTakeaway("c3", "Corner 3", listOf(pass(1, 3.0), pass(2, 3.5, minKmh = 4.0), pass(3, 3.05)))!!
         assertEquals(listOf(2), c.incidents.map { it.lapNumber })

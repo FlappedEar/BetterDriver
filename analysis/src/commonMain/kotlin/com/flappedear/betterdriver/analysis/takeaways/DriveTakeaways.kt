@@ -3,7 +3,6 @@ package com.flappedear.betterdriver.analysis.takeaways
 import com.flappedear.betterdriver.analysis.SessionAnalysis
 import com.flappedear.betterdriver.analysis.corners.CornerPass
 import com.flappedear.betterdriver.analysis.corners.cornerPasses
-import com.flappedear.betterdriver.analysis.data.normalizedSpeedUnit
 import com.flappedear.betterdriver.analysis.focus.FocusChange
 import com.flappedear.betterdriver.analysis.focus.FocusMetric
 import com.flappedear.betterdriver.analysis.focus.MaxCornerChanges
@@ -15,7 +14,6 @@ import com.flappedear.betterdriver.analysis.focus.comparePasses
 import com.flappedear.betterdriver.analysis.focus.passProvenance
 import com.flappedear.betterdriver.analysis.focus.passValues
 import com.flappedear.betterdriver.analysis.segments.TrackSegmentType
-import kotlin.math.max
 
 // What to take away from one drive, corner by corner (FBBD-531, Arek: "w postmortem do analizy
 // przydałoby się zrozumieć, co wynieść z tej jazdy"): where a corner went wrong, whether it came back
@@ -61,10 +59,6 @@ const val MaximumLessons = 3
  * room for the time lost on clean laps (Arek's own summary of 2026-12-02: one about stops, two about speed).
  */
 const val MaximumIncidentLessons = 1
-
-private const val StoppedKmh = 15.0
-private const val KmhPerMph = 1.609344
-private const val KmhPerMetrePerSecond = 3.6
 
 /**
  * One timed pass through a corner: [lossSeconds] slower than the corner's best pass of the drive,
@@ -147,9 +141,14 @@ data class CornerTakeaway(
     /** The usual clean pass against the best; null without [MinimumCleanPasses]. */
     val cleanLossSeconds: Double? get() = typicalSeconds?.let { it - best.seconds }
 
-    /** Time the incidents cost against the usual pass (else the best). */
+    private val baselineSeconds: Double get() = typicalSeconds ?: best.seconds
+
+    /** Faster than usual despite an apparent stop. Check the telemetry before drawing conclusions. */
+    val incidentsToReview: List<TakeawayPass> get() = incidents.filter { it.seconds < baselineSeconds }
+
+    /** Suspect incidents cost no time and cannot cancel the time lost to another incident. */
     val incidentLossSeconds: Double
-        get() = incidents.sumOf { it.seconds - (typicalSeconds ?: best.seconds) }
+        get() = incidents.sumOf { (it.seconds - baselineSeconds).coerceAtLeast(0.0) }
 
     /** The first pass that went wrong; null when none did. */
     val firstProblem: TakeawayPass? get() = passes.firstOrNull { it.problem }
@@ -209,16 +208,9 @@ data class DriveTakeaways(val corners: List<CornerTakeaway>) {
 }
 
 /**
- * The takeaways of [analysis]: every corner of its segments with a timed pass. Null without corners
- * (no track, or no lap to time them on).
- *
- * Reference pass (FBBD-544): each corner is judged against its fastest pass of the drive, whatever
- * lap drove it, which is the raw theoretical best's piece of that corner
- * ([com.flappedear.betterdriver.analysis.optimal.OptimalKind.RawTheoreticalBest]). It is not the
- * realistic optimal's piece: that one is the pass from the lap the realistic optimal chose for the
- * corner ([com.flappedear.betterdriver.analysis.optimal.compositeSectorTimes] gives its lap), which
- * joins its neighbours compatibly and so can be slower than the fastest pass. A comparison against
- * the realistic optimal would take that pass as the best; this one does not, and is unchanged.
+ * Each corner needs at least one clean timed pass. The reference is the fastest of those passes.
+ * It can differ both from the raw theoretical best (which can include an incident) and from the
+ * realistic optimal (which also considers transitions between corners).
  */
 fun driveTakeaways(analysis: SessionAnalysis): DriveTakeaways? {
     val corners = analysis.segments?.segments.orEmpty().filter { it.type == TrackSegmentType.Corner }
@@ -233,11 +225,10 @@ fun driveTakeaways(analysis: SessionAnalysis): DriveTakeaways? {
 }
 
 /**
- * Corner [cornerId] ([name]) from its [passes] in any order; null without a timed pass. [values] are
+ * Corner [cornerId] ([name]) from its [passes] in any order; null without a clean timed pass. [values] are
  * the passes as the comparison reads them, by lap index ([passValues]); without them only the
  * minimum speed and braking point of [passes] are compared.
  */
-@Suppress("CyclomaticComplexMethod") // Grading the passes, the usual one and the comparison.
 fun cornerTakeaway(
     cornerId: String,
     name: String,
@@ -245,40 +236,17 @@ fun cornerTakeaway(
     values: Map<Int, PassValues> = emptyMap(),
     provenance: PassProvenance = PassProvenance(),
 ): CornerTakeaway? {
-    val timed = passes.filter { it.seconds != null }.sortedBy { it.lapIndex }
-    val bestSeconds = timed.minOfOrNull { it.seconds!! } ?: return null
-    val unit = timed.firstOrNull { it.speedUnit.isNotBlank() }?.speedUnit.orEmpty()
-    val kmh = kmhPer(unit)
-    val graded = timed.map { p ->
-        val s = p.seconds!!
-        val loss = s - bestSeconds
-        val stopped = kmh != null && p.minimumSpeed != null && p.minimumSpeed * kmh < StoppedKmh
-        val incident = stopped || loss >= max(IncidentLossSeconds, IncidentLossShare * bestSeconds)
-        TakeawayPass(
-            lapIndex = p.lapIndex,
-            lapNumber = p.lapNumber,
-            entryTime = p.entryTime,
-            exitTime = p.exitTime,
-            seconds = s,
-            minimumSpeed = p.minimumSpeed,
-            brakingMeters = p.brakingBeforeEntryMeters,
-            brakingInferred = p.brakingInferred,
-            lossSeconds = loss,
-            incident = incident,
-            problem = incident || loss >= max(ProblemLossSeconds, ProblemLossShare * bestSeconds),
-        )
-    }
-    // The earliest of equally fast passes is the best: the one the driver found first.
-    val best = graded.first { it.seconds == bestSeconds }
-    val clean = graded.filter { !it.incident }
+    val grades = gradePasses(passes) ?: return null
+    val best = grades.best
+    val clean = grades.clean
     val typical = clean.takeIf { it.size >= MinimumCleanPasses }
     val braking = typical?.filter { it.brakingMeters != null && it.brakingInferred == best.brakingInferred }
         ?.takeIf { it.size >= MinimumCleanPasses && best.brakingMeters != null }
     val take = CornerTakeaway(
         cornerId = cornerId,
         name = name,
-        speedUnit = unit,
-        passes = graded,
+        speedUnit = grades.unit,
+        passes = grades.passes,
         best = best,
         typicalSeconds = typical?.let { median(it.map(TakeawayPass::seconds)) },
         typicalMinimumSpeed = typical?.mapNotNull { it.minimumSpeed }
@@ -295,7 +263,7 @@ fun cornerTakeaway(
             brakingPointMeters = p.brakingMeters?.let { -it },
             brakingProvenance = if (p.brakingInferred) "inferred" else "measured",
             minimumSpeed = p.minimumSpeed,
-            speedUnit = unit,
+            speedUnit = grades.unit,
         )
         val others = typical.filter { it.lapIndex != best.lapIndex }.map(::valuesOf)
         comparePasses(
@@ -338,14 +306,7 @@ private fun changeOf(c: CornerTakeaway): TakeawayLesson? {
     }
 }
 
-/** Km/h per one [unit] of speed; null for a unit not known. */
-private fun kmhPer(unit: String): Double? = when (normalizedSpeedUnit(unit)) {
-    "km/h" -> 1.0
-    "mph" -> KmhPerMph
-    else -> if (unit.trim().lowercase() == "m/s") KmhPerMetrePerSecond else null
-}
-
-private fun median(values: List<Double>): Double {
+internal fun median(values: List<Double>): Double {
     val s = values.sorted()
     val mid = s.size / 2
     return if (s.size % 2 == 1) s[mid] else (s[mid - 1] + s[mid]) / 2
