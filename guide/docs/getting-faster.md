@@ -12,8 +12,17 @@ Open a session's **Map** tab and choose **Where to find time**.
   by the pedals and the target as a thin green line. Below, it says **what to do there in words**:
   where to brake, where to be at the apex, where to go back to the throttle, and on an FR-S with
   the CAN bus, what the steering wheel did, with your wheel trace against the target's.
-- The target in each corner is the **second fastest pass over every session at the track**: a
-  pass you have driven, not a guess. Less than 0.05 s is left out as timing noise.
+- The target is your **second fastest eligible pass through that corner**. The map shows how many
+  laps and sessions contributed. Differences below 0.05 s are treated as timing noise.
+
+The app checks your whole compatible history, including sessions recorded after the one you opened.
+It groups real drives by saved track, layout, track revision and car profile. Drives with no assigned
+car form their own group. Simulator runs, demos and imports with unknown origin cannot set a target.
+Unreadable drives are skipped. A drive without a saved track event is checked against its GPS trace.
+Other tracks and newer sessions cannot push an older qualifying pass out of the comparison.
+
+Only the gearbox fit uses a shorter history to limit memory use. It uses the open session and up to
+20 other compatible sessions, newest first. The corner times use the full history.
 
 One line plan is kept per track, from the latest analysed session. At that track, the
 [spoken coach](coach.md) aims at the plan's target in each corner until you beat it twice, and on

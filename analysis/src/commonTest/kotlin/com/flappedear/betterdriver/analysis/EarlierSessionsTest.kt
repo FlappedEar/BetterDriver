@@ -1,16 +1,19 @@
 package com.flappedear.betterdriver.analysis
 
+import com.flappedear.betterdriver.analysis.line.lineHistory
 import com.flappedear.betterdriver.analysis.review.reviewSession
 import com.flappedear.betterdriver.analysis.summary.SessionProgress
 import com.flappedear.betterdriver.analysis.summary.progressBestText
 import com.flappedear.betterdriver.analysis.summary.readEarlierSessions
 import com.flappedear.betterdriver.recorder.GnssChannels
+import com.flappedear.betterdriver.recorder.RecorderEvent
 import com.flappedear.betterdriver.recorder.SampleSet
 import com.flappedear.betterdriver.recorder.SessionInfo
 import com.flappedear.betterdriver.recorder.store.SessionData
 import com.flappedear.betterdriver.recorder.store.SessionState
 import com.flappedear.betterdriver.recorder.store.StoredSession
 import com.flappedear.betterdriver.timing.demo.SessionReplay
+import com.flappedear.betterdriver.timing.track.Track
 import com.flappedear.betterdriver.timing.track.TrackJson
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -78,6 +81,61 @@ class EarlierSessionsTest {
         assertEquals("day 1", progress.previousLabel)
         assertTrue(progress.changes.isNotEmpty())
         assertEquals("Best lap against your best here", progressBestText(progress))
+    }
+
+    @Test
+    fun foreignTracksAndSessionCountsCannotHideTheOldestMatchingDrive() {
+        val history = listOf(stored("current", 100)) + (1L..61L).map { stored("away" + it, it + 30) } +
+            (1L..23L).map { stored("here" + it, it) }
+        val sample = data("template", StartUtcMillis)
+        val reads = mutableListOf<String>()
+        val earlier = readEarlierSessions(
+            history, "current", history.first().info.startUtcMillis, track, listOf(track),
+            read = { s, samples ->
+                if (samples) reads += s.id
+                val id = if (s.id.startsWith("away")) "another" else track.id
+                val event = RecorderEvent(0L, "track", "saved $id rev ${track.revision} Track")
+                sample.copy(id = s.id, info = s.info, events = listOf(event))
+            },
+            label = { it.toString() },
+        )
+        assertEquals(23, earlier.sessions.size)
+        assertEquals(history.takeLast(23).map { it.id }, reads)
+        assertFalse(earlier.limited)
+    }
+
+    @Test
+    fun lineHistoryIsLazyAndSeparatesCarSourceLayoutAndRevision() {
+        val template = data("template", StartUtcMillis)
+        val current = stored("current", 50)
+        val car = stored("car", 1).copy(info = current.info.copy(carId = "other-profile"))
+        val demo = stored("demo", 2).copy(info = current.info.copy(devices = listOf("Demo track")))
+        val valid = (1L..23L).map { stored("drive" + it, it) }
+        val drives = listOf(current, car, demo, stored("stale", 3)) + valid
+        val samples = mutableListOf<String>()
+        val headers = mutableListOf<String>()
+        fun history(saved: List<Track>) = lineHistory(
+            drives, current.id, track, saved,
+            read = { s, full ->
+                if (full) samples += s.id else headers += s.id
+                val rev = if (s.id == "stale") track.revision + 1 else track.revision
+                val event = RecorderEvent(0L, "track", "saved ${track.id} rev $rev Track")
+                template.copy(id = s.id, info = s.info, events = listOf(event))
+            },
+            label = { it.toString() },
+        )
+        assertTrue(history(listOf(track.copy(layout = "another layout"))).none())
+        assertTrue(samples.isEmpty())
+        headers.clear()
+        val sequence = history(listOf(track))
+        assertTrue(headers.isEmpty())
+        val iterator = sequence.iterator()
+        assertEquals(valid.first().id, iterator.next().id)
+        assertEquals(listOf(valid.first().id), samples)
+        assertTrue(headers.size < valid.size)
+        assertTrue(car.id !in headers && demo.id !in headers)
+        assertEquals(valid.drop(1).map { it.id }, iterator.asSequence().map { it.id }.toList())
+        assertEquals(valid.map { it.id }, samples)
     }
 
     @Test

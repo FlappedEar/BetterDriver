@@ -3,12 +3,11 @@
 package com.flappedear.betterdriver.ios
 
 import com.flappedear.betterdriver.analysis.coaching.CoachingHistoryStore
-import com.flappedear.betterdriver.analysis.laps.deriveSourceLapSession
 import com.flappedear.betterdriver.analysis.line.DayPlanStore
 import com.flappedear.betterdriver.analysis.line.LinePlan
 import com.flappedear.betterdriver.analysis.line.LinePlanStore
 import com.flappedear.betterdriver.analysis.line.LineSession
-import com.flappedear.betterdriver.analysis.recorded.telemetrySessionOf
+import com.flappedear.betterdriver.analysis.line.lineHistory
 import com.flappedear.betterdriver.analysis.review.LapVideoReview
 import com.flappedear.betterdriver.analysis.review.PickerSession
 import com.flappedear.betterdriver.analysis.review.PickerTrack
@@ -19,36 +18,35 @@ import com.flappedear.betterdriver.analysis.review.pickerSession
 import com.flappedear.betterdriver.analysis.review.pickerTracks
 import com.flappedear.betterdriver.analysis.review.recordedTrack
 import com.flappedear.betterdriver.analysis.review.reviewSession
-import com.flappedear.betterdriver.analysis.review.savedTrackId
 import com.flappedear.betterdriver.analysis.review.sessionVideoSource
 import com.flappedear.betterdriver.analysis.review.trackFor
 import com.flappedear.betterdriver.analysis.review.trackProposal as proposeFromSession
 import com.flappedear.betterdriver.analysis.summary.SessionProgress
 import com.flappedear.betterdriver.analysis.weather.WeatherUi
+import com.flappedear.betterdriver.coach.CoachEvents
 import com.flappedear.betterdriver.coach.CoachPicksStore
-import com.flappedear.betterdriver.coach.DrivePinned
-import com.flappedear.betterdriver.coach.PinnedSession
-import com.flappedear.betterdriver.coach.driveFocus
-import com.flappedear.betterdriver.coach.lastTimeHere
 import com.flappedear.betterdriver.coach.CueCountsText
 import com.flappedear.betterdriver.coach.CueReview
+import com.flappedear.betterdriver.coach.DrivePinned
+import com.flappedear.betterdriver.coach.PinnedSession
 import com.flappedear.betterdriver.coach.SessionFocusStore
+import com.flappedear.betterdriver.coach.answerExercise as keepAnswer
 import com.flappedear.betterdriver.coach.card
 import com.flappedear.betterdriver.coach.coachCandidates
 import com.flappedear.betterdriver.coach.coaches
-import com.flappedear.betterdriver.coach.focusRecord
-import com.flappedear.betterdriver.coach.CoachEvents
-import com.flappedear.betterdriver.coach.resultLine
-import com.flappedear.betterdriver.coach.keepExerciseOutcome
-import com.flappedear.betterdriver.coach.answerExercise as keepAnswer
+import com.flappedear.betterdriver.coach.driveFocus
 import com.flappedear.betterdriver.coach.exerciseCards as sharedExerciseCards
+import com.flappedear.betterdriver.coach.focusRecord
+import com.flappedear.betterdriver.coach.keepExerciseOutcome
+import com.flappedear.betterdriver.coach.lastTimeHere
 import com.flappedear.betterdriver.coach.notSaid
 import com.flappedear.betterdriver.coach.rememberCueCounts
+import com.flappedear.betterdriver.coach.resultLine
 import com.flappedear.betterdriver.feature.analysis.CoachingCardUi
+import com.flappedear.betterdriver.feature.analysis.CornerLapsUi
 import com.flappedear.betterdriver.feature.analysis.ExerciseCardsUi
 import com.flappedear.betterdriver.feature.analysis.ExercisePickUi
 import com.flappedear.betterdriver.feature.analysis.ExerciseResultUi
-import com.flappedear.betterdriver.feature.analysis.CornerLapsUi
 import com.flappedear.betterdriver.feature.analysis.QualityUi
 import com.flappedear.betterdriver.feature.analysis.TrackDayState
 import com.flappedear.betterdriver.format.fixed
@@ -72,19 +70,19 @@ import com.flappedear.betterdriver.transfer.foreign.ForeignInbox
 import com.flappedear.betterdriver.transfer.foreign.ImportedSession
 import platform.Foundation.NSBundle
 import platform.Foundation.NSDate
-import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.NSDateFormatter
 import platform.Foundation.NSDateFormatterMediumStyle
 import platform.Foundation.NSDateFormatterShortStyle
 import platform.Foundation.NSFileManager
-import platform.Foundation.NSTimeZone
-import platform.Foundation.localTimeZone
 import platform.Foundation.NSLock
 import platform.Foundation.NSString
+import platform.Foundation.NSTimeZone
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.create
 import platform.Foundation.dateWithTimeIntervalSince1970
+import platform.Foundation.localTimeZone
 import platform.Foundation.stringWithContentsOfFile
+import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.writeToFile
 
 /**
@@ -318,33 +316,13 @@ class ReviewLibrary(base: String) {
         stored = trackFiles.get(proposal.track.id),
     )
 
-    /**
-     * Every other session at [track], newest first, read one at a time as the line analysis asks,
-     * at most [MaxLineSessions] of the [MaxScannedSessions] newest. One that names another saved
-     * track is skipped without reading its samples; one that cannot be read is left out.
-     */
-    // A session that cannot be read is left out, whatever the reason.
-    @Suppress("TooGenericExceptionCaught")
-    private fun lineSessions(id: String, track: Track, saved: List<Track>): Sequence<LineSession> {
-        val listed = sessions()
-        val profile = listed.firstOrNull { it.id == id }?.info ?: return emptySequence()
-        return listed.asSequence()
-            .filter { it.id != id && profile.sharesReferenceWith(it.info) }
-            .take(MaxScannedSessions)
-            .mapNotNull { s ->
-                try {
-                    val named = savedTrackId(store.read(s.id, samples = false).events)
-                    if (named != null && named != track.id) return@mapNotNull null
-                    val data = store.read(s.id)
-                    if (trackFor(data, saved)?.id != track.id) return@mapNotNull null
-                    val session = telemetrySessionOf(data, track)
-                    LineSession(session, deriveSourceLapSession(session), sessionLabel(s.info.startUtcMillis), s.id)
-                } catch (_: Exception) {
-                    null
-                }
-            }
-            .take(MaxLineSessions)
-    }
+    /** Same lazy, profile-specific history as Android. */
+    private fun lineSessions(id: String, track: Track, saved: List<Track>): Sequence<LineSession> =
+        lineHistory(
+            sessions(), id, track, saved,
+            read = { s, samples -> store.read(s.id, samples) },
+            label = ::sessionLabel,
+        )
 
     /**
      * Session [id], reviewed as [reviewed], against the earlier sessions at its track, as Android's
@@ -648,14 +626,8 @@ class ReviewLibrary(base: String) {
     }
 }
 
-/** At most this many other sessions at the track give targets, newest first (as on Android). */
-private const val MaxLineSessions = 20
-
 /** Compare laps reads at most this many newest sessions, as Android's review (bounds memory). */
 private const val MaxPickerSessions = 30
-
-/** Of at most this many newest sessions at any track. */
-private const val MaxScannedSessions = 60
 
 private const val MillisPerSecond = 1000.0
 

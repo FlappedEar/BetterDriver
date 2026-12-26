@@ -2,55 +2,30 @@ package com.flappedear.betterdriver.sessionanalysis
 
 import com.flappedear.betterdriver.analysis.SessionAnalysis
 import com.flappedear.betterdriver.analysis.data.TelemetrySession
-import com.flappedear.betterdriver.analysis.laps.deriveSourceLapSession
 import com.flappedear.betterdriver.analysis.line.LinePlanStore
 import com.flappedear.betterdriver.analysis.line.LineSession
 import com.flappedear.betterdriver.analysis.line.analyzeLine
+import com.flappedear.betterdriver.analysis.line.lineHistory
 import com.flappedear.betterdriver.analysis.line.linePlan
-import com.flappedear.betterdriver.analysis.recorded.telemetrySessionOf
 import com.flappedear.betterdriver.feature.analysis.LineState
 import com.flappedear.betterdriver.feature.analysis.lineUi
 import com.flappedear.betterdriver.recorder.log.DebugLog
-import com.flappedear.betterdriver.recorder.store.SessionState
 import com.flappedear.betterdriver.recorder.store.SessionStore
+import com.flappedear.betterdriver.recorder.store.StoredSession
 import com.flappedear.betterdriver.sharing.AppDataGate
 import com.flappedear.betterdriver.timing.track.Track
 import java.io.IOException
 import java.util.Locale
 
-/** At most this many other sessions at the track give targets, newest first. */
-internal const val MaxLineSessions = 20
-
-/**
- * Every other session at [track] (FBBD-306), before and after session [id], newest first, with its
- * laps against the track's current start/finish line, read one at a time as the line analysis asks
- * for it, so no more than one is in memory at once. Of at most [MaxScannedSessions] sessions at any
- * track; one that names another saved track is skipped without reading its samples, and one that
- * cannot be read is left out.
- */
-@Suppress("TooGenericExceptionCaught")
-internal fun lineSessions(store: SessionStore, id: String, track: Track, saved: List<Track>): Sequence<LineSession> {
-    val listed = store.list()
-    val profile = listed.firstOrNull { it.id == id }?.info ?: return emptySequence()
-    return listed.asSequence()
-        .filter { it.id != id && it.state != SessionState.RECORDING && profile.sharesReferenceWith(it.info) }
-        .take(MaxScannedSessions)
-        .mapNotNull { summary ->
-            try {
-                val named = savedTrackId(store.read(summary.dir, samples = false).events)
-                if (named != null && named != track.id) return@mapNotNull null
-                val data = store.read(summary.dir)
-                if (trackFor(data, saved)?.id != track.id) return@mapNotNull null
-                val session = telemetrySessionOf(data, track)
-                val label = sessionLabel(summary.info.startUtcMillis)
-                LineSession(session, deriveSourceLapSession(session), label, summary.id)
-            } catch (e: Exception) {
-                DebugLog.w(Tag, "reading session ${summary.id} for the line analysis failed", e)
-                null
-            }
-        }
-        .take(MaxLineSessions)
-}
+/** Complete compatible history, read lazily in the shared core on both platforms. */
+internal fun lineSessions(store: SessionStore, id: String, track: Track, saved: List<Track>): Sequence<LineSession> =
+    lineHistory(
+        store.list().map { StoredSession(it.id, it.dir.path, it.info, it.state, it.durationMicros) },
+        id, track, saved,
+        read = { s, samples -> store.read(store.dir(s.id), samples) },
+        label = ::sessionLabel,
+        onError = { s, e -> DebugLog.w(Tag, "reading session ${s.id} for the line analysis failed", e) },
+    )
 
 /**
  * Where to find time in session [id] (FBBD-306): its line analysis against [others], kept as the

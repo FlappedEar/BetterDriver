@@ -2,8 +2,11 @@ package com.flappedear.betterdriver.analysis
 
 import com.flappedear.betterdriver.analysis.geo.MetricPoint
 import com.flappedear.betterdriver.analysis.line.LinePass
+import com.flappedear.betterdriver.analysis.line.RoadSpread
+import com.flappedear.betterdriver.analysis.line.SessionLines
 import com.flappedear.betterdriver.analysis.line.advise
 import com.flappedear.betterdriver.analysis.line.beside
+import com.flappedear.betterdriver.analysis.line.combineLines
 import com.flappedear.betterdriver.analysis.line.cornerWindows
 import com.flappedear.betterdriver.analysis.line.signedSpan
 import com.flappedear.betterdriver.analysis.progress.ProgressAxis
@@ -16,6 +19,22 @@ import kotlin.test.assertNull
 class LineAnalysisTest {
     private fun pass(brake: Double?, slowest: Double?, kmh: Double?, pickup: Double?, offset: Double?) =
         LinePass("", 1, 100.0, 10.0, brake, slowest, kmh, pickup, offset, emptyList())
+
+    @Test
+    fun olderDrivesKeepTheTwoQuickestPassesAndTheWholeRoad() {
+        val lines = (1..23).map { day ->
+            val seconds = 10.0 - day / 10.0
+            val turn = pass(null, null, null, null, null).copy(seconds = seconds, sourceId = day.toString())
+            val road = RoadSpread(doubleArrayOf(day.toDouble()), doubleArrayOf(-day.toDouble()), intArrayOf(1))
+            SessionLines(listOf(listOf(turn)), listOf(road), null, 2)
+        }.reduce { a, b -> a.combineLines(b) }
+        assertEquals(listOf("23", "22"), lines.fastest.single().map { it.sourceId })
+        assertEquals(23, lines.sessions)
+        assertEquals(46, lines.laps)
+        assertEquals(23, lines.road.single().count.single())
+        assertEquals(23.0, lines.road.single().left.single())
+        assertEquals(-23.0, lines.road.single().right.single())
+    }
 
     @Test
     fun `advice leaves out what the receiver repeats and says tighter toward the inside`() {
