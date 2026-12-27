@@ -65,8 +65,17 @@ final class ReviewScreensTests: XCTestCase {
         // Newest first: Silesia Ring, then the two Jastrząb copies (same start).
         XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: 180), "the twin is not listed")
         XCTAssertEqual(rows.count, 3)
-        rows.element(boundBy: 2).press(forDuration: 1.2)
-        app.buttons["Delete"].firstMatch.tap()
+        // Use the third card's own menu. The single-session test covers the long press.
+        let actions = app.descendants(matching: .any).matching(identifier: "sessionActions")
+        let twinMenu = actions.element(boundBy: 2)
+        XCTAssertTrue(twinMenu.waitForExistence(timeout: 10), "no actions for the second copy")
+        XCTAssertEqual(actions.count, 3, "expected one actions menu per session")
+        twinMenu.tap()
+        let delete = app.buttons["Delete"].firstMatch
+        let ready = NSPredicate(format: "exists == true AND isHittable == true")
+        let menuOpened = XCTNSPredicateExpectation(predicate: ready, object: delete)
+        XCTAssertEqual(XCTWaiter.wait(for: [menuOpened], timeout: 10), .completed, "Delete unavailable for the second copy")
+        delete.tap()
         let confirm = app.alerts.buttons["confirmDelete"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 10), "no delete question")
         confirm.tap()
