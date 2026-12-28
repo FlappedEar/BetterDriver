@@ -81,7 +81,7 @@ fun stillNeeds(
         is Advice.Line -> lineChange(last, target, corner)?.let { it.sign == ask.tighterMeters.sign } == true
         is Advice.Throttle -> pickupChange(last, target)?.let { it.sign == ask.earlierMeters.sign } == true
         is Advice.Steer -> steerChange(last, target, corner).any { it::class == ask.what::class }
-        is Advice.Gear -> gearChange(last, plannedGear, gearbox) != null
+        is Advice.Gear -> gearChange(last, plannedGear, gearbox) == ask.gear
         // The exercise (FBBD-418) is asked for on its own, never from a pass's advice: always still needed.
         is Advice.BrakeToThrottle -> true
     }
