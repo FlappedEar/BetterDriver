@@ -37,6 +37,7 @@ final class SessionsModel {
     var duplicate: Duplicate?
     var trackChange: TrackChange?
     var message: String?
+    var partialShare: SessionRow?
     private var queue: [URL] = []
 
     /// Files of a camera started by hand being copied into a session and lined up (UI-32, FBBD-343).
@@ -283,7 +284,7 @@ final class SessionsModel {
     /// Writes [session] as a .bdsession, then opens the share sheet (AirDrop, Files, Quick Share to
     /// Android), as Android's Share; a failure is said in [message]. The bundle holds the video, so
     /// writing it takes a while: the list shows its progress meanwhile (FBBD-393).
-    func share(_ session: SessionRow) {
+    func share(_ session: SessionRow, allowMissingVideo: Bool = false) {
         guard sharing == nil else { return }
         let id = session.id
         sharing = ImportProgress(name: id, read: 0, total: 0, started: Date())
@@ -298,6 +299,14 @@ final class SessionsModel {
                     sharing = nil
                     AppLog.w(Self.shareTag, "\(id): phone video still finishing after \(Int(Self.videoWait)) s, not shared")
                     message = "The phone video is still being finished. Try Share again in a moment."
+                    return
+                }
+            }
+            if !allowMissingVideo {
+                let missing = await Task.detached { Exports.make().missingVideo(id: id) }.value
+                if !missing.isEmpty {
+                    sharing = nil
+                    partialShare = session
                     return
                 }
             }

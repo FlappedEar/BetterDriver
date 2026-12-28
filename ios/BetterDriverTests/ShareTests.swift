@@ -123,7 +123,11 @@ final class ShareTests: XCTestCase {
         let video = dir.appendingPathComponent("phone_0001.mp4")
         XCTAssertTrue(FileManager.default.createFile(atPath: video.path, contents: nil))
         let handle = try FileHandle(forWritingTo: video)
-        try handle.truncate(atOffset: videoBytes)
+        // Keep the 400 MB sparse fixture, with bounded MP4 boxes as required by Share.
+        var size = UInt32(videoBytes - 16).bigEndian
+        try handle.write(contentsOf: withUnsafeBytes(of: &size) { Data($0) } + Data("mdat".utf8))
+        try handle.seek(toOffset: videoBytes - 16)
+        try handle.write(contentsOf: Data([0, 0, 0, 16]) + Data("moov".utf8) + Data(repeating: 0, count: 8))
         try handle.close()
         return id
     }

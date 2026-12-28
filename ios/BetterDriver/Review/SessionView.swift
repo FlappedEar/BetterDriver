@@ -53,12 +53,19 @@ struct SessionView: View {
     /// The player came from the sheet, so closing it opens the sheet again; from the Video tab it returns there.
     @State private var fromSheet = false
     @State private var hasVideo = false
+    @State private var missingVideo = [String]()
     /// Counts the session changes, so [hasVideo] is read again after each: a phone video finishing
     /// after the session was opened turns its video entry points on (FBBD-426).
     @State private var videoCheck = 0
 
     var body: some View {
         VStack(spacing: 0) {
+            if !missingVideo.isEmpty {
+                Label("Missing or incomplete video: \(missingVideo.joined(separator: ", "))",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .padding(8)
+            }
             TabRow(tabs: SessionTab.allCases.filter { $0 != .video || hasVideo }, selected: $tab)
             Divider().overlay(Palette.outline)
             content
@@ -103,12 +110,15 @@ struct SessionView: View {
         .task(id: "\(session.id)#\(videoCheck)") {
             let id = session.id
             // Video entry points only with a whole video to play (FBBD-426), the shared core's rule.
-            hasVideo = await Task.detached {
-                VideoOfferKt.offersVideo(
-                    hasVideo: Exports.make().hasVideo(id: id),
-                    recording: PhoneVideoFinishing.shared.busy(sessionId: id)
-                )
+            let result = await Task.detached {
+                let busy = PhoneVideoFinishing.shared.busy(sessionId: id)
+                let export = Exports.make()
+                return (VideoOfferKt.offersVideo(hasVideo: export.hasVideo(id: id), recording: busy),
+                        busy ? [] : export.missingVideo(id: id))
             }.value
+            guard !Task.isCancelled else { return }
+            hasVideo = result.0
+            missingVideo = result.1
         }
     }
 
