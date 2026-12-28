@@ -68,12 +68,14 @@ class LiveTrackerTest {
         val tracker = LiveTracker("s", 0, { now })
         tracker.onSamples(SampleSet(0, gnss.fix(0)))
         tracker.onSamples(SampleSet(100_000, listOf(ChannelValue(GnssChannels.SATS.id, 3.0))))
-        // One fix so far counts as 1 Hz: lost after 3 s.
+        now = 100_000
+        assertEquals(3, tracker.snapshot().sats)
+        // One position so far counts as 1 Hz: lost after 3 s. The second satellite reading expires sooner.
         now = 3_100_000
         val s = tracker.snapshot()
         assertEquals(1, s.fixes)
         assertEquals(0, s.fixRateHz)
-        assertEquals(3, s.sats)
+        assertNull(s.sats)
         assertEquals(GnssState.Lost, s.gnss)
     }
 

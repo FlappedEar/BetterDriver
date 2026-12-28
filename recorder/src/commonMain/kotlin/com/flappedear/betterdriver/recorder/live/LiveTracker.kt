@@ -80,7 +80,9 @@ data class LiveSnapshot(
     val fixRateHz: Int,
     /** Null before the first fix. */
     val lastFixAgeMicros: Long?,
+    /** Null before the first reading or after this channel stops reporting, even with fresh positions. */
     val sats: Int?,
+    /** A zero reading is distinct from an absent or expired speed. */
     val speedKmh: Double?,
     /** Free bytes when the recorder last warned about storage, else null. */
     val storageLowBytes: Long?,
@@ -166,8 +168,8 @@ class LiveTracker(
     private var fixes = 0L
     private var lastFixMicros: Long? = null
     private var receiverRateHz = 0
-    private var sats: Int? = null
-    private var speedKmh: Double? = null
+    private val satellites = GnssReading()
+    private val roadSpeed = GnssReading()
     private var latitude: Double? = null
     private var longitude: Double? = null
     private var accelX: Double? = null
@@ -198,11 +200,8 @@ class LiveTracker(
             when (v.channelId) {
                 GnssChannels.LAT.id -> lat = v.value
                 GnssChannels.LON.id -> lon = v.value
-                GnssChannels.SATS.id -> sats = v.value.toInt()
-                GnssChannels.SPEED_KMH.id -> {
-                    speedKmh = v.value
-                    speed = v.value
-                }
+                GnssChannels.SATS.id -> satellites.update(set.tMicros, v.value)
+                GnssChannels.SPEED_KMH.id -> speed = roadSpeed.update(set.tMicros, v.value)
                 GnssChannels.HEADING.id -> heading = v.value
                 accelIds?.first -> {
                     accelX = v.value
@@ -214,14 +213,19 @@ class LiveTracker(
             }
         }
         motion(set.tMicros, accel, speed, heading)
-        if (lat != null && lon != null) {
-            place(set.tMicros, lat, lon)
-            fixes++
-            lastFixMicros = maxOf(lastFixMicros ?: Long.MIN_VALUE, set.tMicros)
-            recentFixes.addLast(set.tMicros)
-            trim(set.tMicros)
-            receiverRateHz = measureRate(set.tMicros)
-        }
+        if (lat != null && lon != null) place(set.tMicros, lat, lon)
+    }
+
+    /** A late fix must not change the position or the estimated reporting rate. */
+    private fun place(t: Long, lat: Double, lon: Double) {
+        if (t <= (lastFixMicros ?: Long.MIN_VALUE)) return
+        latitude = lat
+        longitude = lon
+        fixes++
+        lastFixMicros = t
+        recentFixes.addLast(t)
+        trim(t)
+        receiverRateHz = measureRate(t)
     }
 
     /**
@@ -231,6 +235,7 @@ class LiveTracker(
     private fun motion(t: Long, accel: Boolean, speed: Double?, heading: Double?) {
         speed?.let { gg.addFix(t, it, heading) }
         if (accel) {
+            val speedKmh = roadSpeed.current(t)
             standing.update(speedKmh, accelX, accelY)
             var a = reading()
             if (a != null && axes == PhoneAxes) {
@@ -255,13 +260,6 @@ class LiveTracker(
         return values.filterNotNull().takeIf { it.size == axes }?.toDoubleArray()
     }
 
-    /** The car's position from the newest fix only: a late one is older. */
-    private fun place(t: Long, lat: Double, lon: Double) {
-        if (t < (lastFixMicros ?: Long.MIN_VALUE)) return
-        latitude = lat
-        longitude = lon
-    }
-
     @JvmSynchronized
     override fun onStatus(status: RecorderStatus) {
         when (status) {
@@ -281,8 +279,8 @@ class LiveTracker(
             fixes = fixes,
             fixRateHz = recentFixes.size,
             lastFixAgeMicros = lastFixMicros?.let { (now - it).coerceAtLeast(0) },
-            sats = sats,
-            speedKmh = speedKmh,
+            sats = satellites.current(now)?.toInt(),
+            speedKmh = roadSpeed.current(now),
             storageLowBytes = storageLowBytes,
             stoppedReason = stoppedReason,
             droppedSamples = droppedSamples(),
@@ -313,6 +311,36 @@ class LiveTracker(
     private fun trim(now: Long) {
         while (recentFixes.isNotEmpty() && recentFixes.first() <= now - MicrosPerSecond) recentFixes.removeFirst()
     }
+}
+
+/**
+ * Speed and satellite messages can arrive separately from positions (FBBD-550).
+ * Give each its own clock and allow three reporting periods, bounded by the same 1–3 s
+ * as the GNSS banner. An outage never extends the next reading's lifetime.
+ */
+private class GnssReading {
+    private var at: Long? = null
+    private var value: Double? = null
+    private var lastGap = MicrosPerSecond
+    private var lifetime = gnssLostAfterMicros(0)
+
+    /** Only the accepted speed may also update the motion estimates. */
+    fun update(t: Long, reading: Double): Double? {
+        val previous = at
+        if (!reading.isFinite() || previous != null && t < previous) return null
+        if (previous != null && t > previous) {
+            // The shorter of two gaps discards a single outage and adapts to a sustained rate change.
+            val gap = (t - previous).coerceAtMost(MicrosPerSecond)
+            lifetime = maxOf(GnssLostMinMicros, minOf(lastGap, gap) * GnssLostPeriods)
+            lastGap = gap
+        }
+        at = t
+        value = reading
+        return reading
+    }
+
+    // A replay can run ahead of the screen clock. Use zero age then, as for lastFixAgeMicros.
+    fun current(now: Long): Double? = at?.let { if ((now - it).coerceAtLeast(0) <= lifetime) value else null }
 }
 
 /** The recent values of one shown channel and how often it arrives. */
