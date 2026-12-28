@@ -173,6 +173,42 @@ class DataVideoTest {
      * the whole session; each is cut from the laps its parts come from, its tile names the lap.
      */
     @Test
+    fun compareLapsFollowsGoProFilesAndIndexChangesWithoutRestart() {
+        val library = ReviewLibrary(base)
+        val id = library.addDemo(
+            "$DemoAssetsDir/jastrzab.replay", "$DemoAssetsDir/jastrzab.track.json", DemoStartUtcMillis,
+        )
+        val plain = library.share(id, "$base/export") { _, _ -> }
+        val dir = "${library.sessionsRoot}/$id/video"
+        val files = NSFileManager.defaultManager
+        fun hasVideo() = library.lapPicker().single().sessions.single().laps.any { it.hasVideo }
+        assertFalse(hasVideo())
+        files.createDirectoryAtPath(dir, true, null, null)
+        val path = "$dir/cam1.mp4"
+        val mp4 = box("ftyp", 12) + box("mdat", 100) + box("moov", 20)
+        write(path, mp4)
+        fun index(name: String) {
+            val text = """{"version":1,"clips":[{"fileName":"$name","kind":"GOPRO_FILES","sourceId":"gopro-cam1",""" +
+                """"sessionOffsetUs":0,"alignment":{"method":"CAPTURE_CLOCK","uncertaintyUs":0},""" +
+                """"durationUs":$AllDayMicros,"status":"LOCAL"}]}"""
+            NSString.create(string = text).writeToFile("$dir/clips.json", true, NSUTF8StringEncoding, null)
+        }
+        index("cam1.mp4")
+        assertTrue(hasVideo(), "GoPro added")
+        index("cam2.mp4")
+        assertFalse(hasVideo(), "same-size rewrite of the clip index")
+        index("cam1.mp4")
+        assertTrue(hasVideo())
+        files.removeItemAtPath(path, null)
+        assertFalse(hasVideo(), "file removed")
+        write(path, mp4)
+        assertTrue(hasVideo(), "file downloaded again")
+        val bundle = library.receive(plain) { _, _ -> }
+        library.accept(bundle, replace = true, replaceTrack = false)
+        assertFalse(hasVideo(), "same session id and duration replaced from the original bundle")
+    }
+
+    @Test
     fun theCompositeLapsAreOfferedAndCutAsOnAndroid() {
         val library = ReviewLibrary(base)
         val id = library.addDemo(
