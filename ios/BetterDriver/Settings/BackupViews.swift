@@ -129,7 +129,7 @@ final class BackupModel: ObservableObject {
 
     /// Checks the backup at [url], then offers Merge or Replace.
     func open(_ url: URL) {
-        guard !running else { return }
+        guard !running, offer == nil, RestoreGate.shared.canWrite else { return }
         line = Line(text: "Checking the backup…", fraction: 0, running: true)
         Task.detached {
             let scoped = url.startAccessingSecurityScopedResource()
@@ -158,35 +158,34 @@ final class BackupModel: ObservableObject {
 
     func restore(replace: Bool) {
         guard let o = offer else { return }
+        let gate = RestoreGate.shared
+        guard !RecordingController.shared.isRecording, !SessionsModel.shared.busyForRestore,
+              TrackImportModel.shared.differs == nil, gate.beginRestore() else {
+            cancel()
+            line = Line(text: "Finish recording, importing or editing before restoring. Try again.", failed: true)
+            return
+        }
         offer = nil
         line = Line(text: "Restoring…", running: true)
         Task.detached {
+            let resultLine: Line
             do {
                 let result = try BackupBridge.backups.restore(backup: o.backup, replace: replace)
                 let text = BackupTexts.shared.result(r: result)
                 AppLog.i(BackupBridge.tag, "restored (\(replace ? "replace" : "merge")): \(text)")
-                await MainActor.run {
-                    self.line = Line(text: text)
+                resultLine = Line(text: text)
+            } catch {
+                AppLog.w(BackupBridge.tag, "restore failed: \(error.localizedDescription)")
+                resultLine = Line(text: "Restore failed: \(error.localizedDescription)", failed: true)
+            }
+            // Even a reported failure may have finished on retry after the commit (FBBD-476).
+            let blocked = BackupBridge.backups.blocked
+            await MainActor.run {
+                self.line = resultLine
+                gate.finishRestore(blocked: blocked) {
                     SettingsModel.shared.reload()
                     NotificationCenter.default.post(name: .tracksChanged, object: nil)
                     SessionsModel.shared.reload()
-                }
-            } catch {
-                AppLog.w(BackupBridge.tag, "restore failed: \(error.localizedDescription)")
-                // Failed after its commit and not finished on the spot: nothing may use the data now.
-                let blocked = BackupBridge.backups.blocked
-                await MainActor.run {
-                    self.line = Line(text: "Restore failed: \(error.localizedDescription)", failed: true)
-                    if blocked {
-                        RestoreGate.shared.block()
-                    } else {
-                        // A failure after the commit that was finished on the spot left the backup's
-                        // data in place: the app reads it again, so a cached setup is never saved
-                        // over the restored one. Before the commit nothing changed; reading again is harmless.
-                        SettingsModel.shared.reload()
-                        NotificationCenter.default.post(name: .tracksChanged, object: nil)
-                        SessionsModel.shared.reload()
-                    }
                 }
             }
         }
@@ -351,7 +350,11 @@ final class TrackImportModel: ObservableObject {
     @Published var differs: Differs?
 
     func importFile(_ url: URL) {
-        Task.detached {
+        guard RestoreGate.shared.canWrite else {
+            message = "Restore in progress. Try importing again when it finishes."
+            return
+        }
+        RestoreGate.shared.write {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do {
@@ -376,7 +379,7 @@ final class TrackImportModel: ObservableObject {
         guard let d = differs else { return }
         differs = nil
         if replace {
-            Task.detached { await self.store(d.track, "Replaced track \(d.track.displayName).") }
+            RestoreGate.shared.write { await self.store(d.track, "Replaced track \(d.track.displayName).") }
         } else {
             message = "Kept track \(d.track.displayName)."
         }
@@ -466,6 +469,42 @@ final class RestoreGate: ObservableObject {
 
     @Published private(set) var blocked = false
     @Published private(set) var trying = false
+    @Published private(set) var restoring = false
+    private var writers = 0
+    var canWrite: Bool { !blocked && !restoring }
+
+    // Register before dispatch, on the same actor that accepts Merge and Replace (FBBD-551).
+    func beginWrite() -> Bool {
+        guard canWrite else { return false }
+        writers += 1
+        return true
+    }
+
+    func endWrite() { writers -= 1 }
+
+    func write(_ work: @escaping @Sendable () async -> Void) {
+        writeTask { await Task.detached(operation: work).value }
+    }
+
+    func writeTask(_ work: @escaping @MainActor () async -> Void) {
+        guard beginWrite() else { return }
+        Task {
+            defer { endWrite() }
+            await work()
+        }
+    }
+
+    func beginRestore() -> Bool {
+        guard canWrite, writers == 0 else { return false }
+        restoring = true
+        return true
+    }
+
+    func finishRestore(blocked: Bool, reload: () -> Void) {
+        if blocked { block() } else { reload() }
+        restoring = false
+    }
+
     /// What starts once the data may be used (the launch's data steps), run once.
     private var whenUsable: (() -> Void)?
 
@@ -494,7 +533,6 @@ final class RestoreGate: ObservableObject {
                 self.trying = false
                 guard usable else { return }
                 AppLog.i(BackupBridge.tag, "finished the unfinished restore")
-                self.blocked = false
                 if let start = self.whenUsable {
                     self.whenUsable = nil
                     start()
@@ -502,6 +540,7 @@ final class RestoreGate: ObservableObject {
                 SettingsModel.shared.reload()
                 NotificationCenter.default.post(name: .tracksChanged, object: nil)
                 SessionsModel.shared.reload()
+                self.blocked = false
             }
         }
     }

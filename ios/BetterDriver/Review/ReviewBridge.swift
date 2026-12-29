@@ -238,6 +238,14 @@ enum ReviewBridge {
         library.sessionRows()
     }
 
+    /// Opening a session can save a track identity, a line plan and a focus for the next drive.
+    @MainActor
+    static func openSummary(id: String) async throws -> SessionSummary {
+        guard RestoreGate.shared.beginWrite() else { throw CancellationError() }
+        defer { RestoreGate.shared.endWrite() }
+        return try await Task.detached(priority: .userInitiated) { try summary(id: id) }.value
+    }
+
     static func summary(id: String) throws -> SessionSummary {
         let started = Date()
         let reviewed: ReviewedSession

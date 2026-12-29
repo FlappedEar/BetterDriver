@@ -336,7 +336,7 @@ struct SummaryTimeGoesCard: View {
 
     private func toggle(_ cornerId: String) {
         guard let summary else { return }
-        Task {
+        RestoreGate.shared.writeTask {
             flags = await Task.detached(priority: .userInitiated) {
                 ReviewBridge.toggleCoachFlag(summary, cornerId: cornerId)
             }.value

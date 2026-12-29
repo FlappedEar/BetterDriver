@@ -24,7 +24,7 @@ struct ExerciseCardsSection: View {
 
     private func choose(_ pick: ExercisePickUi, _ exerciseId: String?) {
         let id = summary.id
-        Task {
+        RestoreGate.shared.writeTask {
             cards = await Task.detached(priority: .userInitiated) {
                 ReviewBridge.pickExercise(pick, exerciseId: exerciseId, sessionId: id)
             }.value
@@ -33,7 +33,7 @@ struct ExerciseCardsSection: View {
 
     private func answer(_ result: ExerciseResultUi, _ given: String?) {
         let id = summary.id
-        Task {
+        RestoreGate.shared.writeTask {
             cards = await Task.detached(priority: .userInitiated) {
                 ReviewBridge.answerExercise(result, answer: given, sessionId: id)
             }.value

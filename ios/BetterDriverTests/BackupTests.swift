@@ -28,6 +28,54 @@ final class BackupTests: XCTestCase {
         TrackLibrary(tracksDir: base.appendingPathComponent("tracks").path, sessionsDir: base.appendingPathComponent("sessions").path)
     }
 
+    @MainActor
+    func testMergeExcludesSessionAndTrackImportsAndAnalysisThroughReload() async {
+        let sessions = SessionsModel.shared
+        let tracks = TrackImportModel.shared
+        let gate = RestoreGate.shared
+        let saved = (sessions.message, tracks.message)
+        guard gate.beginRestore() else { return XCTFail("Could not begin the restore") }
+        defer {
+            if gate.restoring { gate.finishRestore(blocked: false) {} }
+            (sessions.message, tracks.message) = saved
+        }
+        XCTAssertFalse(gate.beginRestore())
+        sessions.importFiles([root.appendingPathComponent("parallel.bdsession")])
+        tracks.importFile(root.appendingPathComponent("parallel.bdtrack"))
+        XCTAssertNil(sessions.importing)
+        XCTAssertTrue(sessions.message?.contains("Restore in progress") == true)
+        XCTAssertTrue(tracks.message?.contains("Restore in progress") == true)
+        do {
+            _ = try await ReviewBridge.openSummary(id: "parallel")
+            XCTFail("Opening a session can write to tracks and coach files")
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+        }
+        var reloaded = false
+        gate.finishRestore(blocked: false) {
+            reloaded = true
+            XCTAssertFalse(gate.canWrite)
+            XCTAssertFalse(gate.beginWrite())
+        }
+        XCTAssertTrue(reloaded)
+        XCTAssertTrue(gate.canWrite)
+    }
+
+    @MainActor
+    func testRestoreWaitsForEveryWriterAndKeepsTheGateClosedAfterAnUnfinishedCommit() {
+        let gate = RestoreGate()
+        XCTAssertTrue(gate.beginWrite())
+        XCTAssertTrue(gate.beginWrite())
+        gate.endWrite()
+        XCTAssertFalse(gate.beginRestore())
+        gate.endWrite()
+        XCTAssertTrue(gate.beginRestore())
+        gate.finishRestore(blocked: true) { XCTFail("Unfinished data must not be loaded") }
+        XCTAssertTrue(gate.blocked)
+        XCTAssertFalse(gate.canWrite)
+        XCTAssertFalse(gate.beginRestore())
+    }
+
     func testABackupRestoresOnAnotherDeviceWithItsTracksAndSettings() throws {
         let phone = try device("phone")
         _ = try library(phone).createAt(lat: 52.0, lon: 21.0, name: "Backup test")
