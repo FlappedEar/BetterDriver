@@ -12,6 +12,8 @@ import com.flappedear.betterdriver.io.CoreFiles
 import com.flappedear.betterdriver.recorder.log.CoreLog
 import com.flappedear.betterdriver.recorder.log.logInfo
 import com.flappedear.betterdriver.recorder.log.logLine
+import com.flappedear.betterdriver.recorder.store.SessionFolders
+import com.flappedear.betterdriver.recorder.store.SessionState
 import com.flappedear.betterdriver.coach.model.ModelCoach
 import com.flappedear.betterdriver.coach.model.ModelJob
 import com.flappedear.betterdriver.coach.model.ModelOptions
@@ -495,11 +497,20 @@ private class ModelRun(
 
 /** What the review keeps for the coach of session [sessionId], read from [folders] (FBBD-357). */
 private class CoachStores(private val folders: CoachFolders, private val sessionId: String) {
+    /** One snapshot when the session starts. Nothing from a missing or unverified session can speak. */
+    private val sources by lazy {
+        val listed = SessionFolders(folders.sessions).list()
+        val profile = listed.firstOrNull { it.id == sessionId }?.info
+        listed.filter { it.id != sessionId && it.state != SessionState.RECORDING }
+            .filter { profile?.sharesReferenceWith(it.info) == true }.map { it.id }.toSet()
+    }
+
     fun linePlan(track: Track): LinePlan? =
-        readOrNull("line plan", track) { LinePlanStore(folders.lines).get(track.id) }
+        readOrNull("line plan", track) { LinePlanStore(folders.lines).forCoach(track, sources) }
 
     fun picks(track: Track): List<CornerPick> {
         val picks = readOrNull("coach picks", track) { CoachPicksStore(folders.picks).get(track.id) }.orEmpty()
+            .filter { it.sessionId.isEmpty() || it.sessionId in sources }
         if (picks.isNotEmpty()) logInfo(Tag, "picked corners: ${picks.joinToString { it.name }}")
         return picks
     }
@@ -513,7 +524,11 @@ private class CoachStores(private val folders: CoachFolders, private val session
      */
     fun focus(track: Track, line: LinePlan?, sameDay: Boolean): PlanFocus? {
         if (!sameDay) {
-            val day = readOrNull("day plan", track) { DayPlanStore(folders.days).days(track.id).lastOrNull()?.plan }
+            val day = readOrNull("day plan", track) {
+                DayPlanStore(folders.days).days(track.id).lastOrNull {
+                    it.sessionIds.all(sources::contains) && it.plan.usableFor(track, sources)
+                }?.plan
+            }
             val fresh = day?.takeIf { line == null || it.sessionStartUtcMillis >= line.sessionStartUtcMillis }
             fresh?.let { focusOf(it, "day plan") }?.let { return it }
         }
@@ -530,9 +545,7 @@ private class CoachStores(private val folders: CoachFolders, private val session
      * leave it).
      */
     fun sessionFocus(track: Track): SessionFocusRecord? = readOrNull("session focus", track) {
-        SessionFocusStore(folders.focus).latest(track.id, exclude = sessionId) {
-            CoreFiles.isDirectory(CoreFiles.join(folders.sessions, it))
-        }
+        eligibleFocus(track).lastOrNull { it.targets.isNotEmpty() }
     }?.also { r -> logInfo(Tag, "session focus from ${r.sessionId}: ${r.targets.joinToString { it.name }}") }
 
     /**
@@ -540,10 +553,15 @@ private class CoachStores(private val folders: CoachFolders, private val session
      * works on; never this session's, nor a deleted session's.
      */
     fun exercise(track: Track): PickedExercise? = readOrNull("exercise", track) {
-        SessionFocusStore(folders.focus).latestExercise(track.id, exclude = sessionId) {
-            CoreFiles.isDirectory(CoreFiles.join(folders.sessions, it))
-        }?.let { r -> r.exercise?.let { e -> e.pick(r.sessionId)?.let { PickedExercise(r.sessionId, e, it) } } }
+        eligibleFocus(track).lastOrNull { !it.historicalExercise && it.exercises.isNotEmpty() }?.let { r ->
+            r.exercise?.let { e -> e.pick(r.sessionId)?.let { PickedExercise(r.sessionId, e, it) } }
+        }
     }?.also { e -> logInfo(Tag, "exercise from ${e.sessionId}: ${e.proposal.id}") }
+
+    private fun eligibleFocus(track: Track) =
+        SessionFocusStore(folders.focus).history(track.id).filter {
+            it.sessionId in sources && it.trackRevision == track.revision && it.trackLayout == track.layout
+        }
 
     /** What [read] gives; a store that cannot be read counts as empty, never the reason the coach does not start. */
     private fun <T> readOrNull(what: String, track: Track, read: () -> T?): T? = try {

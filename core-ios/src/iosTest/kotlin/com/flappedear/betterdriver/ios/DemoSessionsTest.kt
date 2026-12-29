@@ -216,7 +216,7 @@ class DemoSessionsTest {
 
         val review = library.cueReview(coached)
         assertTrue(review.cards.isNotEmpty(), review.summary)
-        assertTrue(review.cards.any { it.verdict == "Better" || it.verdict == "Not yet" }, review.summary)
+        assertTrue(review.cards.any { it.verdict == "Done" || it.verdict == "Not done" }, review.summary)
         assertTrue(review.cards.all { it.place.startsWith("Lap ") && it.quote.startsWith("“") }, "${review.cards}")
         assertEquals("No cues", library.cueReview(plain).summary)
         assertEquals(null, library.cueReview(plain).notSaid)

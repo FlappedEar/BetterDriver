@@ -263,6 +263,31 @@ class LearningExerciseTest {
     }
 
     @Test
+    fun earlierThrottleAloneCannotEarnWorkedWithoutAMeasuredGap() {
+        val exercise = record("s1", 1).exercises.single { it.id == "s1/brakeToThrottle/c3" }
+        val engine = CueEngine(
+            track, CoachSettings(Verbosity.Focus, learningLaps = 2), reference(),
+            focus = listOfNotNull(exercise.pick("s1")), exercise = exercise,
+        )
+        val early = SimCircuit.Pace(earlierM = listOf(0.0, 0.0, 24.0, 0.0))
+        val drive = sim.drive(listOf(early, early, steady, steady))
+        val updates = drive.fixes.mapIndexed { i, fix ->
+            val distance = drive.distance[i]
+            val pickup = sim.apexes[2] + if (distance < 2 * sim.length) 20.0 else 0.0
+            engine.update(fix.copy(throttlePct = if (distance % sim.length > pickup) 90.0 else 0.0))
+        }
+        val r = updates.flatMap { it.results }.first { it.cue.advice is Advice.BrakeToThrottle }
+        assertTrue(r.improved && r.gainMicros > 0)
+        assertEquals(Move.NoData, r.outcome?.move)
+        val cues = updates.flatMap { it.cues }.filter { it.lap == r.after.lap && it.corner == r.after.corner }
+        assertTrue(cues.none { it.praise == Praise.Worked }, "${cues.map { it.text }}")
+        for ((book, expected) in listOf(Phrases to "no data", PolishPhrases to "brak danych")) {
+            val line = CoachLines(book).result(r)
+            assertTrue(!line.praise && line.dim && line.text.orEmpty().endsWith(expected), "$line")
+        }
+    }
+
+    @Test
     fun `a pass back on the throttle sooner counts as having moved`() {
         val before = CornerPass(1, 1, 100.0, 150.0, 90.0, 60.0, 4_000_000L, pickupAt = 180.0)
         assertTrue(improved(Advice.BrakeToThrottle(), before, before.copy(pickupAt = 170.0)))

@@ -42,9 +42,15 @@ class LibraryTest {
         circuit: SimCircuit = sim,
     ): String = record(store, at, circuit.drive(paces).fixes, startUtc)
 
-    private fun record(store: SessionStore, at: Track?, fixes: List<CoachFix>, startUtc: Long): String {
+    private fun record(
+        store: SessionStore,
+        at: Track?,
+        fixes: List<CoachFix>,
+        startUtc: Long,
+        carId: String? = null,
+    ): String {
         val rec = Recorder(store, RecorderConfig(queueCapacity = 200_000))
-            .start(SessionInfo(startUtcMillis = startUtc, channels = GnssChannels.ALL))
+            .start(SessionInfo(startUtcMillis = startUtc, channels = GnssChannels.ALL, carId = carId))
         rec.event(TrackEvent.KIND, TrackEvent.text(at?.let { TrackDetection.Saved(it, 0.0) } ?: TrackDetection.Unknown))
         for (f in fixes) {
             rec.submit(
@@ -64,6 +70,28 @@ class LibraryTest {
 
     private fun place(id: String): SessionPlace =
         assertNotNull(SessionPlaces(File(tmp, "coach/places.json").path).read()[id])
+
+    @Test
+    fun referencesNeverMixProfilesOrReuseAnOldLayout() {
+        val store = SessionStore(File(tmp, "sessions"))
+        val library = CoachLibrary(store, File(tmp, "coach")) { listOf(track) }
+        val fixes = sim.drive(List(3) { SimCircuit.Pace() }).fixes
+        val first = record(store, track, fixes, 1_000L, "one")
+        val second = record(store, track, fixes, 2_000L, "two")
+        val drive = record(store, track, fixes, 3_000L, "one")
+        val ref = assertNotNull(library.reference(track, exclude = drive))
+        assertEquals("one", ref.carId)
+        assertEquals(listOf(first), ref.sessions)
+        assertFalse(ref.fits(track.copy(layout = "Alternate")))
+        assertFalse(ref.fits(track.copy(revision = track.revision + 1)))
+        assertNull(library.reference(track, exclude = second))
+        assertEquals(ref, library.reference(track, exclude = drive))
+        val json = CoachReferenceJson.encode(ref)
+        assertEquals(ref, CoachReferenceJson.decode(json, track.id))
+        val legacy = json.replace("\"version\":10,", "")
+        assertNotEquals(json, legacy)
+        assertNull(CoachReferenceJson.decode(legacy, track.id))
+    }
 
     @Test
     fun `a reference is built from one earlier session and rebuilt when another appears`() {
@@ -94,7 +122,7 @@ class LibraryTest {
     fun `a reference is rebuilt when the track's line plan changes`() {
         val store = SessionStore(File(tmp, "sessions"))
         var plan: PlannedTargets? = null
-        val library = CoachLibrary(store, File(tmp, "coach"), plans = { plan }) { listOf(track) }
+        val library = CoachLibrary(store, File(tmp, "coach"), plans = { _, _ -> plan }) { listOf(track) }
         record(store, track, List(3) { SimCircuit.Pace() }, 1_000L)
         assertNull(assertNotNull(library.reference(track)).planSession)
         plan = PlannedTargets("p1", emptyList())
@@ -126,7 +154,7 @@ class LibraryTest {
     fun `a first day at a track has every session within 12 hours, and the plan aims at driven targets only`() {
         val store = SessionStore(File(tmp, "sessions"))
         var plan: PlannedTargets? = PlannedTargets("p1", listOf(PlannedTarget("c1", "p1", 61.0, 10, 0.2, gear = 2)))
-        val library = CoachLibrary(store, File(tmp, "coach"), plans = { plan }) { listOf(track) }
+        val library = CoachLibrary(store, File(tmp, "coach"), plans = { _, _ -> plan }) { listOf(track) }
         val start = 1_800_000_000_000L
         val hour = 60 * 60 * 1_000L
         val first = record(store, track, List(2) { SimCircuit.Pace() }, start)

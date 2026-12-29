@@ -89,6 +89,16 @@ struct SessionsListView: View {
         } message: { session in
             Text(deleteText(session))
         }
+        .alert(
+            "Some video files are missing or incomplete",
+            isPresented: Binding(get: { model.partialShare != nil }, set: { if !$0 { model.partialShare = nil } }),
+            presenting: model.partialShare
+        ) { session in
+            Button("Share available files") { model.share(session, allowMissingVideo: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("The session data and finished video files can still be shared.")
+        }
         // One file picker for both: sessions to import, or a camera's MP4 files for a session (UI-32).
         .fileImporter(
             isPresented: Binding(

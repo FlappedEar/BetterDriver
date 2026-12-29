@@ -46,11 +46,14 @@ class CueReviewTest {
         assertTrue(result.improved, "turn 2 at the best point after the cue")
         val outcome = assertNotNull(last.outcome())
         // The sim track has no corner starts: no brake point to measure to, the change (FBBD-502).
-        assertTrue(outcome.startsWith("Braked 10 m later") && "gained" in outcome, outcome)
+        assertTrue(outcome.startsWith("Braked 10 m later"), outcome)
+        val time = last.times().first()
+        assertTrue(Regex("""Corner \d+\.\d\d s faster than before the cue""").matches(time.text), time.text)
+        assertEquals(Move.Done, last.move)
         // Lap-time cues have no outcome.
         assertNull(review.cues.first { it.cue.kind == CueKind.LapTime }.outcome())
         assertEquals(0, review.problems)
-        assertTrue(review.summary.matches(Regex("\\d+ cues · \\d+ of \\d+ corners better")), review.summary)
+        assertTrue(review.summary.matches(Regex(EnglishSummary)), review.summary)
     }
 
     @Test
@@ -62,9 +65,10 @@ class CueReviewTest {
         val last = review.cues.last { it.cue.kind == CueKind.Corner }
         val outcome = assertNotNull(last.outcome())
         assertTrue(outcome.startsWith("Hamowanie 10 m później"), outcome)
-        assertTrue(Regex("""zysk \d+,\d\d s""").containsMatchIn(outcome), outcome)
+        val time = last.times().first()
+        assertTrue(Regex("""Zakręt \d+,\d\d s szybciej niż przed wskazówką""").matches(time.text), time.text)
         assertEquals("Pewność wysoka", last.cue.confidenceText())
-        assertTrue(review.summary.matches(Regex("""\d+ wskazów\w+ · \d+ z \d+ zakrętów lepiej""")), review.summary)
+        assertTrue(review.summary.matches(Regex(PolishSummary)), review.summary)
         // English cues are logged as before, without a language.
         assertTrue(coachedEvents().filter { it.kind == CoachEvents.CUE }.none { "lang=" in it.text })
     }
@@ -81,8 +85,8 @@ class CueReviewTest {
         assertEquals("4 m przed najlepszym", pl.toBestPoint(true, 4))
         assertEquals("Prędkość minimalna wyższa o 3 km/h", pl.minSpeed(true, 3))
         assertEquals("Prędkość minimalna niższa", pl.minSpeed(false, null))
-        assertEquals("strata 0,05 s", pl.time(false, 0.05))
-        assertEquals("zysk czasu", pl.time(true, null))
+        assertEquals("Zakręt 0,05 s wolniej niż cel", pl.corner(false, 0.05, pl.target(null)))
+        assertEquals("Zakręt szybciej niż przed wskazówką", pl.corner(true, null, pl.beforeCue))
         assertEquals("0,21 s szybciej niż przed wskazówką", pl.faster(0.21, worked = true))
         assertEquals("Pewność średnia", pl.confidence(Confidence.MEDIUM))
     }
@@ -184,7 +188,7 @@ class CueReviewTest {
     @Test
     fun `the review gives numbers only when the cue and the pass after it are both High`() {
         val high = assertNotNull(reviewed(Confidence.HIGH, Confidence.HIGH).outcome())
-        assertEquals("Braked 9 m later, 6 m short of best · 0.12 s gained", high)
+        assertEquals("Braked 9 m later, 6 m short of best", high)
         assertEquals(Confidence.HIGH, reviewed(Confidence.HIGH, Confidence.HIGH).result?.confidence)
         for ((cueConf, afterConf) in listOf(
             Confidence.HIGH to Confidence.MEDIUM,
@@ -193,8 +197,12 @@ class CueReviewTest {
         )) {
             val item = reviewed(cueConf, afterConf)
             val outcome = assertNotNull(item.outcome())
-            assertEquals("Braked later, short of best · time gained", outcome, "$cueConf / $afterConf")
+            assertEquals("Braked later, short of best", outcome, "$cueConf / $afterConf")
             assertFalse(outcome.any { it.isDigit() }, outcome)
+            assertEquals(
+                listOf("Corner faster than before the cue", "Corner slower than the target"),
+                item.times().map { it.text },
+            )
         }
         assertEquals(Confidence.MEDIUM, reviewed(Confidence.HIGH, null).result?.confidence)
     }
@@ -210,6 +218,14 @@ class CueReviewTest {
         )
         val r = CueResult(1, cue, after, true, -60_000, Confidence.HIGH)
         val item = ReviewedCue(cue, CoachEvents.parseResult(CoachEvents.resultText(r)))
-        assertEquals("Minimum speed higher, under best · time lost", item.outcome())
+        assertEquals("Minimum speed higher, under best", item.outcome())
+        assertEquals(CueTime("Corner slower than before the cue", CueVerdictTone.Loss), item.times().first())
+    }
+
+    private companion object {
+        const val EnglishSummary =
+            """\d+ cues · \d+ of \d+ done · \d+ of \d+ corners faster( · \d+ of \d+ beat the target)?"""
+        const val PolishSummary =
+            """\d+ wskazów\w+ · wykonane \d+ z \d+ · zakręt szybciej \d+ z \d+( · cel pobity \d+ z \d+)?"""
     }
 }

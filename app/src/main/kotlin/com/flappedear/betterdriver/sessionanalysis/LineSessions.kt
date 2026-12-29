@@ -29,9 +29,11 @@ internal const val MaxLineSessions = 20
  * cannot be read is left out.
  */
 @Suppress("TooGenericExceptionCaught")
-internal fun lineSessions(store: SessionStore, id: String, track: Track, saved: List<Track>): Sequence<LineSession> =
-    store.list().asSequence()
-        .filter { it.id != id && it.state != SessionState.RECORDING }
+internal fun lineSessions(store: SessionStore, id: String, track: Track, saved: List<Track>): Sequence<LineSession> {
+    val listed = store.list()
+    val profile = listed.firstOrNull { it.id == id }?.info ?: return emptySequence()
+    return listed.asSequence()
+        .filter { it.id != id && it.state != SessionState.RECORDING && profile.sharesReferenceWith(it.info) }
         .take(MaxScannedSessions)
         .mapNotNull { summary ->
             try {
@@ -48,6 +50,7 @@ internal fun lineSessions(store: SessionStore, id: String, track: Track, saved: 
             }
         }
         .take(MaxLineSessions)
+}
 
 /**
  * Where to find time in session [id] (FBBD-306): its line analysis against [others], kept as the
@@ -70,7 +73,7 @@ internal fun lineState(
     val origin = analysis.axis?.origin ?: return LineState.Unavailable(NoLineText)
     val line = analyzeLine(analysis, session, others) ?: return LineState.Unavailable(NoLineText)
     val identity = analysis.identity?.number?.takeIf { analysis.identified }
-    val plan = linePlan(line, origin, track.id, id, startUtcMillis, identity)
+    val plan = linePlan(line, origin, track.id, id, startUtcMillis, identity).at(track)
     try {
         var wrote = false
         AppDataGate.writeIfCurrent(epoch) { wrote = plans.save(plan) }

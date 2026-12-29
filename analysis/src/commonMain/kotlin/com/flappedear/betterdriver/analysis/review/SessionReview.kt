@@ -395,7 +395,7 @@ fun reviewSession(
     val origin = analysis.axis?.origin
     val plan = origin?.let { analyzeLine(analysis, session, others(track)) }?.let {
         val identity = analysis.identity?.number?.takeIf { analysis.identified }
-        linePlan(it, origin, track.id, data.id, data.info.startUtcMillis, identity)
+        linePlan(it, origin, track.id, data.id, data.info.startUtcMillis, identity).at(track)
     }
     val line = plan?.let { lineUi(it, data.id) }
     val review = SessionReview(

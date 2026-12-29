@@ -65,8 +65,23 @@ final class ReviewScreensTests: XCTestCase {
         // Newest first: Silesia Ring, then the two Jastrząb copies (same start).
         XCTAssertTrue(rows.element(boundBy: 2).waitForExistence(timeout: 180), "the twin is not listed")
         XCTAssertEqual(rows.count, 3)
-        rows.element(boundBy: 2).press(forDuration: 1.2)
-        app.buttons["Delete"].firstMatch.tap()
+        // Use the third card's own menu. The single-session test covers the long press.
+        let actions = app.buttons.matching(identifier: "sessionActions")
+        let twinMenu = actions.element(boundBy: 2)
+        XCTAssertTrue(twinMenu.waitForExistence(timeout: 10), "no actions for the second copy")
+        XCTAssertEqual(actions.count, 3, "expected one actions menu per session")
+        // As in CoachReviewTests, XCTest can report the visible overlay as not hittable.
+        // Scroll the list on small screens, then tap the centre of this specific menu.
+        let visible = app.windows.firstMatch.frame.insetBy(dx: 0, dy: 80)
+        for _ in 0..<4 where !visible.contains(twinMenu.frame) { app.swipeUp() }
+        XCTAssertFalse(twinMenu.frame.isEmpty)
+        XCTAssertTrue(visible.contains(twinMenu.frame), "second copy's menu is outside the visible list")
+        twinMenu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let delete = app.buttons["Delete"].firstMatch
+        let ready = NSPredicate(format: "exists == true AND isHittable == true")
+        let menuOpened = XCTNSPredicateExpectation(predicate: ready, object: delete)
+        XCTAssertEqual(XCTWaiter.wait(for: [menuOpened], timeout: 10), .completed, "Delete unavailable for the second copy")
+        delete.tap()
         let confirm = app.alerts.buttons["confirmDelete"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 10), "no delete question")
         confirm.tap()
@@ -75,6 +90,9 @@ final class ReviewScreensTests: XCTestCase {
         // Nothing else goes a moment later either (a reload after the delete): one copy is left.
         sleep(3)
         XCTAssertEqual(rows.count, 2, "deleting one copy took more than one session")
+        // Two rows would also remain if we had deleted Silesia instead of a twin.
+        XCTAssertEqual(rows.matching(NSPredicate(format: "label CONTAINS[c] 'Silesia'")).count, 1)
+        XCTAssertEqual(rows.matching(NSPredicate(format: "label CONTAINS[c] 'Jastrz'")).count, 1)
         keep("One of two copies deleted")
         XCTAssertEqual(app.state, .runningForeground)
     }

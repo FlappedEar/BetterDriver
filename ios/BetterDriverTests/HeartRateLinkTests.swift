@@ -33,7 +33,7 @@ final class HeartRateLinkTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: base) }
         let info = SessionInfo(
             startUtcMillis: 1_760_169_600_000, car: "", track: "", devices: ["Phone GPS"],
-            startFinish: nil, channels: [], imported: nil
+            startFinish: nil, channels: [], imported: nil, carId: nil
         )
         let live = try LiveSession.companion.start(
             sessionsDir: base.appendingPathComponent("sessions").path,

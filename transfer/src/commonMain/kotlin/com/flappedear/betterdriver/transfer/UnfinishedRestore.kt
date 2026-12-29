@@ -16,6 +16,24 @@ class UnfinishedRestore(private val restorer: BackupRestorer, private val tries:
     /** True while a committed restore is not finished: the app shows only the unfinished-restore screen. */
     val blocked: Boolean get() = restorer.pending
 
+    /** Only report a recovery after this call committed and the retry removed its marker. */
+    @Suppress("TooGenericExceptionCaught")
+    internal fun restore(
+        backup: StagedBackup,
+        mode: RestoreMode,
+        beforeCommit: () -> Unit,
+        log: (Int, Throwable) -> Unit = { _, _ -> },
+    ): RestoreResult {
+        var committed: RestoreResult? = null
+        return try {
+            restorer.restore(backup, mode, beforeCommit = beforeCommit, onCommitted = { committed = it })
+        } catch (e: Exception) {
+            val result = committed ?: throw e
+            if (!finish(log)) throw e
+            result.copy(recovered = true)
+        }
+    }
+
     /** Finishes a pending restore; returns whether the data may be used. [log] gets each failure. */
     fun finish(log: (attempt: Int, error: Throwable) -> Unit = { _, _ -> }): Boolean {
         var attempt = 0

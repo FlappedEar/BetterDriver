@@ -5,29 +5,92 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** One spoken cue and, for a corner cue, the pass right after it; null until the corner was driven again. */
-data class ReviewedCue(val cue: Cue, val result: CoachEvents.Result?)
+data class ReviewedCue(val cue: Cue, val result: CoachEvents.Result?) {
+    /**
+     * Whether the driver did what the cue asked (FBBD-530); null without a pass after it, and for a cue
+     * that asks for nothing (a lap time, a praise). As logged, or for a session from before FBBD-532
+     * read from its passes: done as [CoachEvents.Result.improved] says, else not done only where the
+     * passes show it, so a missing channel is no failure.
+     */
+    val move: Move?
+        get() {
+            val r = result?.takeIf { cue.kind == CueKind.Corner }
+            val asked = cue.asked
+            val parts = asked.map(::partMove)
+            return when {
+                r == null -> null
+                // Earlier builds graded the pedal interval by pickup distance, even in logs with
+                // move=done or move=not_done. Only another part can establish failure here.
+                r.move != null && asked.none { it is Advice.BrakeToThrottle } -> r.move
+                Move.NotDone in parts -> Move.NotDone
+                parts.isEmpty() || Move.NoData in parts -> Move.NoData
+                else -> if (r.improved) Move.Done else Move.NotDone
+            }
+        }
+
+    /** Whether part [ask] of the cue was done, by the logged passes; [Move.NoData] when they do not tell. */
+    internal fun partMove(ask: Advice): Move {
+        val r = result
+        val before = cue.before
+        return when {
+            r == null || before == null || ask is Advice.BrakeToThrottle -> Move.NoData
+            r.improved -> Move.Done
+            // The gear is logged, not worked out: the passes carry no engine speed (FBBD-556).
+            ask is Advice.Gear -> r.gear?.let { if (it <= ask.gear) Move.Done else Move.NotDone } ?: Move.NoData
+            else -> moveOf(ask, before, r.after)
+        }
+    }
+
+    /** The time gained against the pass the cue was said from, positive when quicker; null without a pass after it. */
+    val gainMicros: Long? get() = result?.takeIf { cue.kind == CueKind.Corner }?.gainMicros
+
+    /** The time gained against the cue's target, positive when quicker; null without one or a pass after it. */
+    val toTargetMicros: Long?
+        get() = result?.takeIf { cue.kind == CueKind.Corner }?.let { r ->
+            cue.target?.let { it.timeMicros - r.after.timeMicros }
+        }
+
+    /**
+     * Whether both the pass and the target were measured well enough to say the target was beaten, as the
+     * live coach judged it. In a session from before that was logged, by the confidence of the pass and of
+     * the cue, which the target's own doubts lower.
+     */
+    internal val comparable: Boolean
+        get() = result?.let { it.confidence.precise && (it.comparable ?: cue.confidence.precise) } == true
+
+    /** The target beaten, on a comparison to be trusted; null without one. */
+    internal val beatTarget: Boolean?
+        get() = toTargetMicros?.takeIf { comparable }?.let { TimeVerdict.of(it) == TimeVerdict.Faster }
+}
 
 /**
  * What the coach said in one session and what followed (FBBD-28, FBBD-99), read back from the
  * session's coach events. [problems] counts cues that could not be said (too late, or no voice).
  */
 data class CueReview(val cues: List<ReviewedCue>, val problems: Int) {
-    /** Corner cues with a pass after them. */
-    val judged: Int get() = cues.count { it.result != null }
-    val improved: Int get() = cues.count { it.result?.improved == true }
+    /** Corner cues known to be done or not ([ReviewedCue.move]): one the next pass cannot tell about is not counted. */
+    val judged: Int get() = cues.count { it.move == Move.Done || it.move == Move.NotDone }
+    val done: Int get() = cues.count { it.move == Move.Done }
 
     /**
-     * For example "12 cues · 5 of 8 corners better"; "No cues" when the coach said nothing. In the
+     * What was done and what it gave, apart (FBBD-530): "12 cues · 4 of 7 done · 5 of 8 corners faster ·
+     * 2 of 8 beat the target"; "No cues" when the coach said nothing. A time counts as faster from
+     * [MinLossMicros], and against the target only where that comparison can be trusted. In the
      * language the cues were said in (FBBD-245).
      */
     val summary: String
         get() {
             val words = ReviewWords.of(cues.firstOrNull()?.cue?.language ?: CoachLanguage.English)
-            return when {
-                cues.isEmpty() -> words.noCues
-                judged == 0 -> words.cues(cues.size)
-                else -> "${words.cues(cues.size)} · ${words.better(improved, judged)}"
-            }
+            if (cues.isEmpty()) return words.noCues
+            val gains = cues.mapNotNull { it.gainMicros }
+            val faster = gains.count { TimeVerdict.of(it) == TimeVerdict.Faster }
+            val toTarget = cues.mapNotNull { it.beatTarget }
+            return listOfNotNull(
+                words.cues(cues.size),
+                if (judged > 0) words.done(done, judged) else null,
+                if (gains.isNotEmpty()) words.faster(faster, gains.size) else null,
+                if (toTarget.isNotEmpty()) words.beatTarget(toTarget.count { it }, toTarget.size) else null,
+            ).joinToString(" · ")
         }
 
     companion object {
@@ -83,8 +146,8 @@ data class CueReview(val cues: List<ReviewedCue>, val problems: Int) {
 }
 
 /**
- * What a corner cue led to, in words for the review: the change it asked for, how far from the best
- * pass that left the driver, and the corner time. Numbers (metres, km/h, seconds) only when the cue
+ * What a corner cue led to, in words for the review: what the driver changed and how far from the best
+ * pass that left him; its time is apart ([times], FBBD-530). Numbers (metres, km/h) only when the cue
  * and the pass after it are both High confidence (FBBD-177); otherwise the same sentence without
  * them. A cue that said its target (FBBD-242) is reviewed by it: "Braked at 108 m, 8 m later than
  * before" or "Apex 58 km/h, 3 more than before". Null for a lap-time cue or before the next pass. A
@@ -104,15 +167,14 @@ private fun ReviewedCue.cornerOutcome(words: ReviewWords): String? {
     val precise = cue.confidence.precise && r.confidence.precise
     val target = cue.target
     val advice = cue.advice
-    // The line, the throttle and two in one cue (FBBD-307) read as the coach line showed them (UI-173 A).
-    val asShown = advice is Advice.Line || advice is Advice.Throttle || advice is Advice.Steer
-    if (cue.also != null || asShown) {
-        val moved = cue.asked.map { Moved(it, movedBy(it, before, r.after)?.takeIf { precise }) }
-        val text = PhraseBook.of(cue.language).result(moved, r.improved, null)
-        return "$text · ${timeChange(r.gainMicros, precise, words)}"
+    // Two in one cue (FBBD-307), and all but the brake and the apex speed, each by its own measure
+    // (FBBD-556); an advice this build does not know has none.
+    val entry = advice is Advice.BrakeLater || advice is Advice.BrakeEarlier || advice is Advice.CarrySpeed
+    if (cue.also != null || !entry) {
+        return cue.asked.takeIf { it.isNotEmpty() }?.joinToString(" · ") { partChange(it, before, r, precise, words) }
     }
-    val anchor = advice?.brakeAnchor(before)
-    val change = when {
+    val anchor = advice.brakeAnchor(before)
+    return when {
         precise && advice is Advice.CarrySpeed && advice.goalKmh != null ->
             words.apex(r.after.minKmh.roundToInt()) + moved(r.after.minKmh - before.minKmh, NearKmh, false, words)
         precise && anchor != null ->
@@ -123,7 +185,43 @@ private fun ReviewedCue.cornerOutcome(words: ReviewWords): String? {
         else ->
             brakeChange(r.after.brakeAt - before.brakeAt, target?.let { it.brakeAt - r.after.brakeAt }, precise, words)
     }
-    return "$change · ${timeChange(r.gainMicros, precise, words)}"
+}
+
+/**
+ * One part of a cue by its own measure: the gear ("In second gear, third before") and the throttle
+ * after the brake in their own sentences (FBBD-556), another as the coach line showed it (UI-173 A,
+ * "Throttle 4 m earlier"), or its words where there is no number. With whether it was done, unless the
+ * card's verdict says it or it already reads "no data".
+ */
+private fun ReviewedCue.partChange(
+    ask: Advice,
+    before: CornerPass,
+    r: CoachEvents.Result,
+    precise: Boolean,
+    words: ReviewWords,
+): String {
+    val by = movedBy(ask, before, r.after)
+    val own = when (ask) {
+        // An old session logged only that he was in the gear, or a lower one.
+        is Advice.Gear ->
+            if (r.gear == null && r.improved) words.gearAtMost(ask.gear) else words.gear(r.gear, r.gearBefore)
+        is Advice.BrakeToThrottle -> by?.let { throttleChange(it, precise, words) } ?: words.throttleUnknown
+        else -> null
+    }
+    val change = own ?: PhraseBook.of(cue.language).change(Moved(ask, by?.takeIf { precise }))
+    val move = partMove(ask)
+    val told = if (own != null) cue.also == null || move == Move.NoData else cue.also == null && by != null && precise
+    return if (told) change else "$change: ${words.move(move).lowercase()}"
+}
+
+/**
+ * "Back on throttle 11 m earlier than before, time between the pedals not measured", [by] metres. The cue
+ * is about that time, but the coach's passes do not carry it (the analysis has it, after the session) and
+ * metres do not give it: so where the throttle came back, never seconds, and never that it was done.
+ */
+private fun throttleChange(by: Double, precise: Boolean, words: ReviewWords): String {
+    val m = by.roundToInt()
+    return words.backOnThrottle(direction(m, NearMeters), abs(m).takeIf { precise })
 }
 
 /**
@@ -172,10 +270,6 @@ private fun speedChange(moved: Double, toBest: Double?, precise: Boolean, words:
     return "$first, " + words.toBestSpeed(direction(gap, NearKmh), abs(gap).takeIf { precise })
 }
 
-/** "0.12 s gained" or "0.05 s lost" across the corner; without [precise] "time gained" or "time lost". */
-private fun timeChange(gainMicros: Long, precise: Boolean, words: ReviewWords): String =
-    words.time(gainMicros >= 0, (abs(gainMicros) / MicrosPerSecond).takeIf { precise })
-
 /** "0.21 s faster than before the cue" or "0.30 s faster than your best until then" (FBBD-243). */
 private fun Cue.praiseOutcome(words: ReviewWords): String? {
     val beaten = before
@@ -184,6 +278,6 @@ private fun Cue.praiseOutcome(words: ReviewWords): String? {
     return if (beaten == null || pass == null || kind == null) {
         null
     } else {
-        words.faster((beaten.timeMicros - pass.timeMicros) / MicrosPerSecond, kind == Praise.Worked)
+        words.faster((beaten.timeMicros - pass.timeMicros) / MicrosPerSecond, kind != Praise.BestYet)
     }
 }

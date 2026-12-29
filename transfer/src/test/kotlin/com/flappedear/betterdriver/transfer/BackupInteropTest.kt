@@ -139,6 +139,54 @@ class BackupInteropTest {
             }
         }
 
+    @Test
+    fun mergeNeverLosesATrackSavedDuringPreparation() {
+        val phone = File(tmp, "phone")
+        TrackStore(File(phone, "tracks")).save(track("a"))
+        val tablet = File(tmp, "tablet")
+        val here = TrackStore(File(tablet, "tracks"))
+        here.save(track("c"))
+        val bytes = sharedBackup(phone, sessions = false)
+        val restore = sharedRestorer(tablet)
+        val staged = sharedUnpack(tablet, bytes)
+
+        assertFailsWith<IOException> {
+            restore.restore(staged, RestoreMode.MERGE, beforeCommit = {
+                here.save(track("b"))
+                assertEquals(setOf("b", "c"), here.all().map { it.id }.toSet())
+            })
+        }
+        assertFalse(restore.pending)
+        assertFalse(File(tablet, "backup-staging/restore").exists())
+        assertEquals(setOf("b", "c"), here.all().map { it.id }.toSet())
+
+        restore.restore(sharedUnpack(tablet, bytes), RestoreMode.MERGE)
+        assertEquals(setOf("a", "b", "c"), here.all().map { it.id }.toSet())
+    }
+
+    @Test
+    fun concurrentAnalysisWritingAPlanStopsTheWholeRestore() {
+        val tablet = device("tablet")
+        val plan = File(tablet, "coach/references/a.json")
+        val bytes = sharedBackup(device("phone"), sessions = false)
+        val restore = sharedRestorer(tablet)
+        for (mode in RestoreMode.entries) {
+            val before = files(tablet, "setup.json", "tracks")
+            val staged = sharedUnpack(tablet, bytes)
+            val edit = if (mode == RestoreMode.MERGE) """{"reference":2}""" else """{"reference":3}"""
+            val time = plan.lastModified()
+            assertFailsWith<IOException> {
+                restore.restore(staged, mode, beforeCommit = {
+                    plan.writeText(edit)
+                    plan.setLastModified(time)
+                })
+            }
+            assertFalse(restore.pending)
+            assertEquals(edit, plan.readText())
+            assertEquals(before, files(tablet, "setup.json", "tracks"))
+        }
+    }
+
     private fun files(root: File, vararg areas: String): Map<String, String> = areas.flatMap { area ->
         File(root, area).walkTopDown().filter { it.isFile }
             .map { it.relativeTo(root).invariantSeparatorsPath to it.readText(Charsets.ISO_8859_1) }.toList()
@@ -237,12 +285,32 @@ class BackupInteropTest {
         val r = sharedRestorer(iphone)
         val staged = sharedUnpack(iphone, bytes)
         assertFailsWith<IllegalStateException> {
-            r.restore(staged, RestoreMode.MERGE, beforeCommit = { error("recording started") })
+            UnfinishedRestore(r).restore(staged, RestoreMode.MERGE, beforeCommit = { error("recording started") })
         }
         assertFalse(File(iphone, "tracks").exists(), "nothing changes when stopped before the commit")
         assertFalse(r.pending)
         r.clearStaging()
         assertFalse(File(iphone, "backup-staging").exists())
+    }
+
+    @Test
+    fun aRecoveredCommitReportsTheChangesAndSurvivesReopening() {
+        val bytes = androidBackup(device("pixel"), sessions = false)
+        val phone = File(tmp, "phone").apply { mkdirs() }
+        TrackStore(File(phone, "tracks")).save(track("c"), nowUtcMillis = 3_000)
+        val gate = UnfinishedRestore(sharedRestorer(phone))
+        val blockMove = File(phone, "backup-staging/restore/old")
+        val result = gate.restore(
+            sharedUnpack(phone, bytes), RestoreMode.MERGE,
+            beforeCommit = { blockMove.writeText("busy") },
+            log = { _, _ -> blockMove.delete() },
+        )
+        assertFalse(gate.blocked)
+        assertTrue(result.recovered)
+        assertEquals(2, result.tracksAdded)
+        assertTrue(BackupTexts.result(result).contains("after retry"))
+        assertFalse(sharedRestorer(phone).finishPending())
+        assertEquals(setOf("a", "b", "c"), TrackStore(File(phone, "tracks")).all().map { it.id }.toSet())
     }
 
     @Test
@@ -256,7 +324,10 @@ class BackupInteropTest {
         val oldDir = File(iphone, "backup-staging/restore/old")
         // A file where the old copy goes: moving the live tracks aside fails after the commit.
         assertFailsWith<IOException> {
-            r.restore(staged, RestoreMode.MERGE, beforeCommit = { oldDir.parentFile.mkdirs(); oldDir.writeText("x") })
+            gate.restore(staged, RestoreMode.MERGE, beforeCommit = {
+                oldDir.parentFile.mkdirs()
+                oldDir.writeText("x")
+            })
         }
         assertTrue(r.pending)
         assertTrue(gate.blocked, "nothing may read or write the data")

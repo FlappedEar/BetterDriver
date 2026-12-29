@@ -68,10 +68,31 @@ back when the weather says dry again.
 ## After a cue: did it work?
 
 The coach line on the track screen shows what came of a cue: green "Apex 1.8 m tighter ✓ ·
-−0.09 s", or grey "not yet".
+−0.09 s", or grey "not yet". When you beat the target without doing what the cue asked, and the
+problem it named is gone, the line says "your way ✓" and the coach "Turn 5, faster your way". It then
+leaves that advice out while you keep driving the corner like that. If the problem comes back, it is
+judged on the new pass and said again; other advice for the corner is not held back. When the pass
+lacks the reading the cue is about (the throttle, the wheel, the gear), the line says "no data".
 
 After the session, **Coach review** (from the session's ⋮ menu in Sessions) lists every cue with
-its result, for example "Braked at 95 m, 10 m later than before" or a green **Praise** tag.
+what came of it on the next pass:
+
+- **Done**, **Not done** or **No data**: whether you did what the cue asked, with what changed, for
+  example "Braked at 95 m, 10 m later than before". It has no colour, because it is not about time.
+  A gear cue shows the gear you were in ("In second gear, third before"), and **brake to throttle** how far
+  the return to throttle moved ("Back on throttle 11 m earlier than before"). That card reads **No data**
+  and is not counted, because what the cue asks for is less time between the pedals, and the coach does
+  not measure it corner by corner; the exercise's result after the session does. When the engine speed was
+  not read, a gear card says "no data" too.
+- The corner's time, twice: against the pass before the cue ("Corner 0.60 s faster than before the
+  cue") and against the coach's target ("Corner 0.09 s faster than the target"). Green is faster, red is
+  slower, whether the cue was done or not. Within 0.05 s it counts as no change.
+- **Problem gone** or **Problem still there**: whether you still need the advice. Drives recorded
+  before this was logged do not show it.
+
+The line at the top counts the same things apart: "12 cues · 4 of 7 done · 5 of 8 corners faster · 2 of
+8 beat the target". A pass without the reading a cue is about is not counted as not done, and praise
+and lap times are not counted as cues to carry out.
 
 ## Voice and language
 

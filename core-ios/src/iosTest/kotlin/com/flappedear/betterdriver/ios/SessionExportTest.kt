@@ -7,6 +7,7 @@ import com.flappedear.betterdriver.recorder.SampleSet
 import com.flappedear.betterdriver.recorder.SessionInfo
 import com.flappedear.betterdriver.recorder.export.ExportFormat
 import com.flappedear.betterdriver.recorder.fake.FakeGnss
+import com.flappedear.betterdriver.recorder.store.SessionStore
 import com.flappedear.betterdriver.timing.circuits.CircuitList
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
@@ -117,6 +118,41 @@ class SessionExportTest {
         // The data starts at the clip, 2 s in.
         val vbo = read("$folder/BetterDriver-${session.id}.vbo")!!
         assertEquals(451, vbo.substringAfter("[data]\r\n").trim().lines().size)
+    }
+
+    @Test
+    fun afterInterruptedRotationOnlyFinishedFilesReachTheOtherDevice() {
+        val id = record()
+        val source = SessionStore("$base/sessions").dir(id) + "/video"
+        write("$source/phone_0003.mp4.part", box("moov", 16))
+        val export = SessionExport("$base/sessions", "$base/tracks", "$base/out")
+        assertEquals(listOf("phone_0002.mp4", "phone_0003.mp4"), export.missingVideo(id))
+        val phone = ReviewLibrary(base)
+        val pad = ReviewLibrary("$base/pad")
+        val archive = phone.share(id, "$base/out") { _, _ -> }
+        pad.accept(pad.receive(archive) { _, _ -> }, replace = false, replaceTrack = false)
+        val dir = SessionStore(pad.sessionsRoot).dir(id) + "/video"
+        assertTrue(Mp4Files.isComplete("$dir/phone_0001.mp4"))
+        assertFalse(NSFileManager.defaultManager.fileExistsAtPath("$dir/phone_0002.mp4"))
+        assertFalse(NSFileManager.defaultManager.fileExistsAtPath("$dir/phone_0003.mp4.part"))
+        val restarted = SessionExport(pad.sessionsRoot, "$base/pad/tracks", "$base/out")
+        assertEquals(listOf("phone_0002.mp4"), restarted.missingVideo(id))
+        assertTrue(restarted.hasVideo(id))
+    }
+
+    @Test
+    fun aWholeGoProRecordingWinsOverPartialPhoneVideoUntilBothFilesAreReady() {
+        val id = record()
+        val store = SessionStore("$base/sessions")
+        val dir = store.dir(id) + "/video"
+        val whole = box("ftyp", 12) + box("mdat", 100) + box("moov", 20)
+        write("$dir/GX010089.MP4", whole)
+        val index = """{"version":1,"clips":[""" +
+            """{"fileName":"GX010089.MP4","sourceId":"gopro","sessionOffsetUs":0,"status":"LOCAL"}]}"""
+        write("$dir/clips.json", index.encodeToByteArray())
+        assertEquals(listOf("GX010089.MP4"), wholeVideoClips(store, id).map { it.file })
+        write("$dir/phone_0002.mp4", whole)
+        assertEquals(listOf("phone_0001.mp4", "phone_0002.mp4"), wholeVideoClips(store, id).map { it.file })
     }
 
     @Test

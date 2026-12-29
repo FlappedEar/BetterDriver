@@ -7,6 +7,7 @@ import com.flappedear.betterdriver.analysis.optimal.PedalState
 import com.flappedear.betterdriver.timing.gear.Gearbox
 import com.flappedear.betterdriver.timing.steering.SteerAdvice
 import com.flappedear.betterdriver.timing.steering.SteeringPass
+import com.flappedear.betterdriver.timing.track.Track
 import kotlinx.serialization.Serializable
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -190,7 +191,19 @@ data class LinePlan(
     val corners: List<PlanCorner>,
     /** The car's gears (FBBD-326): the coach reads the gear of a pass with them; null without. */
     val gearbox: Gearbox? = null,
+    /** Absent in older plans. They are still readable in history, never used for live coaching. */
+    val trackRevision: Int? = null,
+    val trackLayout: String? = null,
 ) {
+    fun at(track: Track) = copy(trackRevision = track.revision, trackLayout = track.layout)
+
+    /** All passes used for advice must belong to this profile and the current layout. */
+    fun usableFor(track: Track, ids: Set<String>): Boolean =
+        trackId == track.id && trackLayout == track.layout && trackRevision == track.revision &&
+            sessionId in ids && corners.all { c ->
+                listOfNotNull(c.reference, c.target, c.confirming, c.typical).all { it.sessionId in ids }
+            }
+
     /** Most time to find first. */
     val ranked: List<PlanCorner> get() = corners.sortedByDescending { it.gainSeconds }
 

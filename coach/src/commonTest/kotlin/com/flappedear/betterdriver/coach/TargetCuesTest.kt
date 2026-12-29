@@ -136,12 +136,12 @@ class TargetCuesTest {
     fun `the review measures against the target`() {
         // Asked 100 m before the corner from 85 m along: the corner starts at 200 m. Braked at 93 m along.
         val brake = reviewed(Advice.BrakeLater(15, at = 100), pass(brakeAt = 93.0), pass(brakeAt = 85.0))
-        assertEquals("Braked at 107 m, 8 m later than before · 0.12 s gained", brake)
+        assertEquals("Braked at 107 m, 8 m later than before", brake)
         val speed = reviewed(Advice.CarrySpeed(5, goalKmh = 62), pass(minKmh = 60.4), pass(minKmh = 57.0))
-        assertEquals("Apex 60 km/h, 3 more than before · 0.12 s gained", speed)
+        assertEquals("Apex 60 km/h, 3 more than before", speed)
         // Not High: the words without numbers, as before.
         val vague = reviewed(Advice.BrakeLater(15, false, 100), pass(brakeAt = 93.0), pass(brakeAt = 85.0))
-        assertEquals("Braked later, short of best · time gained", vague)
+        assertEquals("Braked later, short of best", vague)
     }
 
     @Test

@@ -236,15 +236,21 @@ internal class IosCoachLibrary(sessionsDir: String, referencesDir: String) : Coa
      * recording, and [exclude], are left out.
      */
     override fun reference(track: Track, exclude: String, plan: PlannedTargets?): CoachReference? {
-        val here = sessions.list()
-            .filter { it.state != SessionState.RECORDING && it.id != exclude && recordedAt(it, track) }
+        val listed = sessions.list()
+        val profile = if (exclude.isEmpty()) {
+            listed.firstOrNull { it.info.eligibleForReference && recordedAt(it, track) }?.info
+        } else {
+            listed.firstOrNull { it.id == exclude }?.info
+        }
+        val here = listed.filter { it.state != SessionState.RECORDING && it.id != exclude }
+            .filter { profile?.sharesReferenceWith(it.info) == true && recordedAt(it, track) }
             .map { it.id }
-        val current = references.get(track.id)
+        val current = references.get(track.id)?.takeIf { it.carId == profile?.carId }
         val upToDate = current != null && current.fits(track) && current.sessions.toSet() == here.toSet() &&
             current.planKey == plan?.key
         if (upToDate) return current
         val laps = here.mapNotNull { id -> readOrNull(id)?.let { sessionLaps(track, it) } }
-        val built = buildReference(track, laps, plan)
+        val built = buildReference(track, laps, plan)?.copy(carId = profile?.carId)
         keep(track.id, built)
         return built
     }

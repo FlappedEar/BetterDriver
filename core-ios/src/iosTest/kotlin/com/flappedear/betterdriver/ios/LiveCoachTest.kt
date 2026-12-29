@@ -82,8 +82,8 @@ class LiveCoachTest {
     }
 
     /** Three and a half laps of 40 s at 25 Hz, coached with [settings]. */
-    private fun coachedSession(settings: CoachSettings, speaker: Speaker): LiveSession {
-        val info = SessionInfo(gnss.startUtcMillis, channels = GnssChannels.ALL)
+    private fun coachedSession(settings: CoachSettings, speaker: Speaker, carId: String? = null): LiveSession {
+        val info = SessionInfo(gnss.startUtcMillis, channels = GnssChannels.ALL, carId = carId)
         val session = LiveSession.start(sessions, tracks, CircuitList.Empty, info, receiverHasG = false)
         // iOS reports the set delay as the speaker's latency, so the cues are timed for a measured delay.
         session.startCoach(sessions, references, lines, settings, settings.audioDelayMillis, "speaker", speaker)
@@ -197,18 +197,32 @@ class LiveCoachTest {
     }
 
     @Test
+    fun referencesFollowTheActiveCarEvenAfterACacheHit() {
+        val settings = coachSettings(polish = false, audioDelayMillis = 0)
+        val a = coachedSession(settings, Speaker(), "one").also { it.stop() }
+        val b = coachedSession(settings, Speaker(), "two").also { it.stop() }
+        val library = IosCoachLibrary(sessions, references)
+        assertNull(library.reference(ring, b.id, null))
+        val next = coachedSession(settings, Speaker(), "one").also { it.stop() }
+        assertEquals(listOf(a.id), library.reference(ring, next.id, null)?.sessions)
+        assertNull(library.reference(ring, b.id, null))
+    }
+
+    @Test
     fun theCoachWorksOnTheLinePlansCorners() {
+        val first = coachedSession(coachSettings(polish = false, audioDelayMillis = 0), Speaker())
+        first.stop()
         val point = PlanPoint(100.0, gnss.centerLat, gnss.centerLon)
         val line = listOf(point, point.copy(progressMeters = 110.0))
-        val pass = PlanPass("earlier", "Earlier", 2, 40.0, 6.0, line = line)
+        val pass = PlanPass(first.id, "Earlier", 2, 40.0, 6.0, line = line)
         val corner = PlanCorner(
             "c1", "Turn 1", turnsLeft = true, startMeters = 90.0, endMeters = 130.0, gainSeconds = 0.42,
             reference = pass, target = pass, advice = PlanAdvice(brakeMeters = 5.0),
         )
         val plan = LinePlan(
-            trackId = "ring", sessionId = "earlier", sessionStartUtcMillis = 1L, identityRevision = 1,
+            trackId = "ring", sessionId = first.id, sessionStartUtcMillis = 1L, identityRevision = 1,
             referenceLapNumber = 2, referenceLapSeconds = 40.0, laps = 3, sessions = 1, corners = listOf(corner),
-        )
+        ).at(ring)
         assertTrue(LinePlanStore(lines).save(plan))
         assertEquals(plan, LinePlanStore(lines).get("ring"))
 
@@ -216,7 +230,7 @@ class LiveCoachTest {
         session.stop()
         val events = SessionStore(sessions).read(session.id).events
         val planned = events.filter { it.kind == CoachEvents.PLAN }
-        assertEquals(listOf("source=earlier corners=c1 gain_s=0.42"), planned.map { it.text })
+        assertEquals(listOf("source=${first.id} corners=c1 gain_s=0.42"), planned.map { it.text })
     }
 
     @Test

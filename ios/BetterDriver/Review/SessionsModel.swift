@@ -37,7 +37,12 @@ final class SessionsModel {
     var duplicate: Duplicate?
     var trackChange: TrackChange?
     var message: String?
+    var partialShare: SessionRow?
     private var queue: [URL] = []
+    var busyForRestore: Bool {
+        importing != nil || duplicate != nil || trackChange != nil || !queue.isEmpty ||
+            goProWork != nil || goProDownload != nil
+    }
 
     /// Files of a camera started by hand being copied into a session and lined up (UI-32, FBBD-343).
     struct GoProWork: Equatable {
@@ -283,7 +288,7 @@ final class SessionsModel {
     /// Writes [session] as a .bdsession, then opens the share sheet (AirDrop, Files, Quick Share to
     /// Android), as Android's Share; a failure is said in [message]. The bundle holds the video, so
     /// writing it takes a while: the list shows its progress meanwhile (FBBD-393).
-    func share(_ session: SessionRow) {
+    func share(_ session: SessionRow, allowMissingVideo: Bool = false) {
         guard sharing == nil else { return }
         let id = session.id
         sharing = ImportProgress(name: id, read: 0, total: 0, started: Date())
@@ -298,6 +303,14 @@ final class SessionsModel {
                     sharing = nil
                     AppLog.w(Self.shareTag, "\(id): phone video still finishing after \(Int(Self.videoWait)) s, not shared")
                     message = "The phone video is still being finished. Try Share again in a moment."
+                    return
+                }
+            }
+            if !allowMissingVideo {
+                let missing = await Task.detached { Exports.make().missingVideo(id: id) }.value
+                if !missing.isEmpty {
+                    sharing = nil
+                    partialShare = session
                     return
                 }
             }
@@ -334,7 +347,7 @@ final class SessionsModel {
     /// Deletes [session] and its video (FBBD-90); a failure is said in [message].
     func delete(_ session: SessionRow) {
         let id = session.id
-        Task {
+        RestoreGate.shared.writeTask { [self] in
             let failure = await Task.detached { ReviewBridge.delete(id) }.value
             // As Android's "delete <id>: <result>", so a log shows each delete (FBBD-427).
             AppLog.i("Sessions", "delete \(id): \(failure ?? "deleted")")
@@ -406,6 +419,10 @@ final class SessionsModel {
 
     /// Imports [urls] one after the other, in file-name order (the recorder names files by time, UI-193 A).
     func importFiles(_ urls: [URL]) {
+        guard RestoreGate.shared.canWrite else {
+            message = "Restore in progress. Try importing again when it finishes."
+            return
+        }
         queue += urls.sorted { $0.lastPathComponent < $1.lastPathComponent }
         if importing == nil && duplicate == nil && trackChange == nil { next() }
     }

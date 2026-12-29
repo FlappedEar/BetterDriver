@@ -160,7 +160,7 @@ final class RecordingController: ObservableObject {
     }
 
     func start(_ receiver: Receiver) {
-        guard session == nil else { return }
+        guard session == nil, RestoreGate.shared.canWrite else { return }
         // A GoPro download holds the phone on the camera's Wi-Fi and its Bluetooth (FBBD-343): a
         // session waits for it, as a download waits for a session.
         if SessionsModel.shared.goProDownload != nil {
@@ -177,7 +177,7 @@ final class RecordingController: ObservableObject {
             devices: Self.devices(receiver, setup: setup, active: active),
             startFinish: nil,
             channels: [],
-            imported: nil
+            imported: nil, carId: active.car?.id
         )
         let live: LiveSession
         do {

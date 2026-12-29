@@ -29,7 +29,11 @@ const val SessionBundleFileExtension = "bdsession"
  * session folder, video included, so Android or another iPhone imports it with its laps. Files
  * are made under [outRoot], from where the app hands them to the share sheet.
  */
-class SessionOutbox(private val sessionsRoot: String, private val outRoot: String) {
+class SessionOutbox(
+    private val sessionsRoot: String,
+    private val outRoot: String,
+    private val completeVideo: (String) -> Boolean,
+) {
     private val fm get() = NSFileManager.defaultManager
     private val store = SessionStore(sessionsRoot)
 
@@ -124,6 +128,7 @@ class SessionOutbox(private val sessionsRoot: String, private val outRoot: Strin
     private fun contents(dir: String): List<String> =
         fm.subpathsOfDirectoryAtPath(dir, null).orEmpty().filterIsInstance<String>()
             .filter { BundleFormat.travels(it.substringAfterLast('/')) && isFile("$dir/$it") }
+            .filter { !it.endsWith(".mp4", ignoreCase = true) || completeVideo("$dir/$it") }
             .sorted()
 
     internal companion object {

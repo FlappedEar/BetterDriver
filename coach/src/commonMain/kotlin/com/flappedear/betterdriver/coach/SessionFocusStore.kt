@@ -108,6 +108,10 @@ data class SessionFocusRecord(
     val exercisePick: ExercisePick? = null,
     /** What came of the picked exercise in the next session it was worked on (FBBD-419). */
     val exerciseOutcome: ExerciseOutcome? = null,
+    val trackRevision: Int? = null,
+    val trackLayout: String? = null,
+    /** Reanalysis keeps the answer in history, even when its corner no longer applies. */
+    val historicalExercise: Boolean = false,
 ) {
     /** The targets as coach picks, the primary first. */
     fun picks(): List<CornerPick> = targets.sortedBy { !it.primary }.mapNotNull { it.pick(sessionId) }
@@ -239,7 +243,11 @@ class SessionFocusStore(private val dir: String) {
         val old = read(f)?.takeIf { it.exercisePick != null && record.exercisePick == null }
         @Suppress("NAME_SHADOWING")
         val record = old?.let {
-            record.copy(exercises = it.exercises, exercisePick = it.exercisePick, exerciseOutcome = it.exerciseOutcome)
+            record.copy(
+                exercises = it.exercises, exercisePick = it.exercisePick, exerciseOutcome = it.exerciseOutcome,
+                historicalExercise = it.historicalExercise || it.trackRevision != record.trackRevision ||
+                    it.trackLayout != record.trackLayout,
+            )
         } ?: record
         // One record per session: analysed again at another track, it leaves the old track (FBBD-20).
         val name = checkedSessionId(record.sessionId) + Suffix

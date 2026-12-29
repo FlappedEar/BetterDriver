@@ -1,5 +1,6 @@
 package com.flappedear.betterdriver.recording
 
+import java.util.concurrent.Executors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -73,6 +74,43 @@ class AfterVideoTest {
         // A stop report after the wait runs nothing again.
         after.report("s1", RecorderProtocol.VIDEO_STOPPED, "phone_0001.mp4")
         assertEquals(1, reports)
+    }
+
+    @Test
+    fun aTimeoutAlreadyDequeuedCannotReachAShutDownExecutor() {
+        val executor = Executors.newSingleThreadExecutor()
+        after.report("old", RecorderProtocol.VIDEO_STARTED, "phone.mp4")
+        after.whenClosed("old") { executor.execute { reports++ } }
+        val (late, delay) = posted.single()
+        assertEquals(95_000L, delay)
+        after.close()
+        executor.shutdown()
+        late.run()
+        assertEquals(0, reports)
+    }
+
+    @Test
+    fun destroyedOwnerDropsAllCallbacksAndCannotAffectTheNextStart() {
+        for (id in listOf("one", "two")) {
+            after.report(id, RecorderProtocol.VIDEO_STARTED, "phone.mp4")
+            after.whenClosed(id) { reports++ }
+        }
+        val stale = posted.map { it.first }
+        after.close()
+        after.close()
+        assertTrue(posted.isEmpty())
+
+        val next = AfterVideo({ r, ms -> posted += r to ms }, { r -> posted.removeAll { it.first === r } })
+        next.report("new", RecorderProtocol.VIDEO_STARTED, "phone.mp4")
+        next.whenClosed("new") { reports++ }
+        stale.forEach { it.run() }
+        after.report("one", RecorderProtocol.VIDEO_STOPPED, "phone.mp4")
+        after.whenClosed("one") { reports++ }
+        assertEquals(0, reports)
+        assertEquals(1, posted.size)
+        next.report("new", RecorderProtocol.VIDEO_STOPPED, "phone.mp4")
+        assertEquals(1, reports)
+        assertTrue(posted.isEmpty())
     }
 
     @Test

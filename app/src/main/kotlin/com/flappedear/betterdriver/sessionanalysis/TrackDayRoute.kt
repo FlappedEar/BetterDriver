@@ -117,7 +117,8 @@ internal fun trackDayState(
     val analysis = analyzeDay(day.map { it.line }, analyze) ?: return TrackDayState.Unavailable(NoDayText)
     val date = Instant.ofEpochMilli(day.first().startUtcMillis).atZone(zone).toLocalDate()
     val last = day.last()
-    val plan = dayPlan(analysis, track.id, date.toString(), last.line.id, last.startUtcMillis)
+    val made = dayPlan(analysis, track.id, date.toString(), last.line.id, last.startUtcMillis)
+    val plan = made.copy(plan = made.plan.at(track))
     val previous = plans.before(track.id, date.toString())
     try {
         AppDataGate.writeIfCurrent(epoch) {

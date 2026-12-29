@@ -37,7 +37,7 @@ import com.flappedear.betterdriver.recorder.Confidence
 
 /**
  * The cue review of one session (FBBD-28, FBBD-99): every cue the coach said, in order, and for a
- * corner cue what the next pass through that corner did, marked Better or Not yet. One column on
+ * corner cue whether the next pass did it and, apart from that, its time (FBBD-530). One column on
  * the phone, two or three on the tablet ([layout], FBBD-40). [review] is null while the session is read.
  */
 @Composable
@@ -77,14 +77,8 @@ private fun ReviewHeader(title: String, review: CueReview) {
 
 @Composable
 private fun CueCard(item: ReviewedCue) {
-    val c = TrackTheme.colors
     // The card's words are common code, so the iPhone's review reads the same (FBBD-99).
     val card = item.card()
-    val color = when (card.tone) {
-        CueVerdictTone.Plain -> Color.Unspecified
-        CueVerdictTone.Gain -> c.gain
-        CueVerdictTone.Loss -> c.loss
-    }
     ShellCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
@@ -92,12 +86,21 @@ private fun CueCard(item: ReviewedCue) {
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                 modifier = Modifier.weight(1f),
             )
-            DimText(card.verdict, color = color)
+            DimText(card.verdict, color = toneColor(card.tone))
         }
         Text(card.quote, style = MaterialTheme.typography.bodyLarge)
         card.confidence?.let { DimText(it) }
         card.outcome?.let { DimText(it) }
+        card.times.forEach { DimText(it.text, color = toneColor(it.tone)) }
+        card.problem?.let { DimText(it) }
     }
+}
+
+@Composable
+private fun toneColor(tone: CueVerdictTone): Color = when (tone) {
+    CueVerdictTone.Plain -> Color.Unspecified
+    CueVerdictTone.Gain -> TrackTheme.colors.gain
+    CueVerdictTone.Loss -> TrackTheme.colors.loss
 }
 
 @Preview(widthDp = 411, heightDp = 700)

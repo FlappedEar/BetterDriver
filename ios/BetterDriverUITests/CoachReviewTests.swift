@@ -112,6 +112,11 @@ final class CoachReviewTests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 60), "no cues in the review")
         let summary = app.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+ cues?.*'")).firstMatch
         XCTAssertTrue(summary.exists, "no cue summary")
+        // What was done and the time it gave are two lines (FBBD-530); a card reads as one element.
+        let timed = NSPredicate(format: "label CONTAINS 'than before the cue' OR label CONTAINS 'as before the cue'")
+        let cards = app.descendants(matching: .any).matching(identifier: "cueCard")
+        XCTAssertTrue(cards.matching(timed).firstMatch.exists, "no corner time in the review")
+        XCTAssertFalse(cards.matching(NSPredicate(format: "label CONTAINS 'Not yet'")).firstMatch.exists)
         keep(name)
         app.swipeUp()
         keep("\(name), scrolled")

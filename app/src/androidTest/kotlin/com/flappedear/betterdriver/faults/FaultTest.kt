@@ -21,6 +21,7 @@ import com.flappedear.betterdriver.recorder.live.GnssState
 import com.flappedear.betterdriver.recorder.store.SessionData
 import com.flappedear.betterdriver.recorder.store.SessionState
 import com.flappedear.betterdriver.recording.DemoGnssHook
+import com.flappedear.betterdriver.recording.CarRef
 import com.flappedear.betterdriver.recording.GnssRef
 import com.flappedear.betterdriver.recording.RecorderClient
 import com.flappedear.betterdriver.smoke.appPermissions
@@ -195,7 +196,7 @@ class FaultTest {
             // As a driver would: START once the last session is saved and the recorder has let it go.
             d.waitForRecorder("the recorder to be idle") { !it.recording && !it.starting }
             Thread.sleep(IdleMs)
-            d.instrumentation.runOnMainSync { RecorderClient.get(d.app).start(CarName, "", GnssRef.Demo) }
+            d.instrumentation.runOnMainSync { RecorderClient.get(d.app).start(CarRef(CarName), "", GnssRef.Demo) }
             val live = checkNotNull(
                 d.waitForRecorder("short session ${i + 1} to record") { s ->
                     val l = s.live

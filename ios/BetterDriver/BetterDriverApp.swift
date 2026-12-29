@@ -34,6 +34,15 @@ struct BetterDriverApp: App {
                     RestoreUnfinishedView(gate: restore)
                 } else {
                     AppShell()
+                        .disabled(restore.restoring)
+                        .allowsHitTesting(!restore.restoring)
+                        .overlay {
+                            if restore.restoring {
+                                ProgressView("Restoring…")
+                                    .padding()
+                                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                            }
+                        }
                 }
             }
             .preferredColorScheme(.dark)

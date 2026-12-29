@@ -129,6 +129,7 @@ object CueClips {
             book.refocus((1..SamplePlanCorners).toList()),
             book.praise(corner, Praise.Worked),
             book.praise(corner, Praise.BestYet),
+            book.praise(corner, Praise.OwnWay),
             book.lapTime(SampleLapMillis, best = true),
             book.lapTime(SampleLapMillis, best = false),
             book.lapTime(SampleShortLapMillis, best = false),

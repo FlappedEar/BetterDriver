@@ -38,6 +38,19 @@ interface PhraseBook {
     fun result(moved: List<Moved>, done: Boolean, gainSeconds: Double?): String
 
     /**
+     * [result] of a cue not carried out whose pass beat the target all the same (FBBD-532), with the
+     * time it gave: "Braked 2 m earlier · your way ✓ · −0.60 s" when the problem was gone ([ownWay]),
+     * else "Braked 2 m earlier · not yet · −0.60 s".
+     */
+    fun quicker(moved: List<Moved>, ownWay: Boolean, gainSeconds: Double?): String
+
+    /** [result] of a cue the pass cannot tell about, a reading missing (FBBD-532): "Throttle earlier · no data". */
+    fun untold(moved: List<Moved>): String
+
+    /** What the pass did for one part of a cue: "Throttle 4 m earlier", or the advice's words without a number. */
+    fun change(moved: Moved): String
+
+    /**
      * The out-lap cue (UI-174 A): "Today, turns 9, 1 and 4". [names] are the driver's names of those
      * corners, in the same order, null for one without (FBBD-503).
      */
@@ -247,7 +260,7 @@ object Phrases : PhraseBook {
     private fun kilometres(n: Int) = if (n == 1) "kilometre" else "kilometres"
 
     /** The gear by its name (UI-279 A): "Turn 7, brake 10 metres later, second". */
-    private fun gearWord(gear: Int): String =
+    internal fun gearWord(gear: Int): String =
         listOf("first", "second", "third", "fourth", "fifth", "sixth").getOrElse(gear - 1) { "gear $gear" }
 
     /**
@@ -303,15 +316,24 @@ object Phrases : PhraseBook {
     }
 
     override fun result(moved: List<Moved>, done: Boolean, gainSeconds: Double?): String {
-        val what = moved.joinToString(" · ") { m ->
-            m.by?.let { movedBy(m.advice, it) } ?: words(m.advice).replaceFirstChar(Char::uppercase)
-        }
+        val what = what(moved)
         return when {
             !done -> "$what · not yet"
             gainSeconds == null -> "$what \u2713"
             else -> "$what \u2713 · ${signedSeconds(gainSeconds, comma = false)}"
         }
     }
+
+    override fun quicker(moved: List<Moved>, ownWay: Boolean, gainSeconds: Double?): String =
+        what(moved) + (if (ownWay) " · your way \u2713" else " · not yet") +
+            gainSeconds?.let { " · " + signedSeconds(it, comma = false) }.orEmpty()
+
+    override fun untold(moved: List<Moved>): String = what(moved) + " · no data"
+
+    override fun change(moved: Moved): String =
+        moved.by?.let { movedBy(moved.advice, it) } ?: words(moved.advice).replaceFirstChar(Char::uppercase)
+
+    private fun what(moved: List<Moved>) = moved.joinToString(" · ", transform = ::change)
 
     private fun movedBy(a: Advice, by: Double): String = when (a) {
         is Advice.Line -> "Apex ${oneDecimal(kotlin.math.abs(by), false)} m " + if (by >= 0) "tighter" else "wider"
@@ -349,6 +371,7 @@ object Phrases : PhraseBook {
     override fun praise(corner: Corner, praise: Praise): String = turn(corner) + ", " + when (praise) {
         Praise.Worked -> "that worked"
         Praise.BestYet -> "best yet"
+        Praise.OwnWay -> "faster your way"
     }
 
     /** "1 32 point 4", read by text-to-speech as "one thirty-two point four"; "Best lap, ..." for a new best. */

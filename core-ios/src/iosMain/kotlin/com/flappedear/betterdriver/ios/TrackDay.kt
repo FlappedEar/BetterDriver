@@ -65,7 +65,8 @@ internal fun trackDayState(
     val first = day.first().startUtcMillis
     val date = format(first, "yyyy-MM-dd", posix = true)
     val last = day.last()
-    val plan = dayPlan(analysis, track.id, date, last.line.id, last.startUtcMillis)
+    val made = dayPlan(analysis, track.id, date, last.line.id, last.startUtcMillis)
+    val plan = made.copy(plan = made.plan.at(track))
     val previous = plans.before(track.id, date)
     // A day plan that cannot be saved only leaves the next day there without it.
     try {

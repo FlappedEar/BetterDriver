@@ -93,6 +93,8 @@ data class ImportOrigin(
     val fileName: String,
     val receiver: String = "",
     val sampleRateHz: Double? = null,
+    /** Explicit evidence from the original file. Older imports without this field stay analysis-only. */
+    val source: DriveSource = DriveSource.UNKNOWN,
 )
 
 /**
@@ -107,7 +109,29 @@ data class SessionInfo(
     val startFinish: Gate? = null,
     val channels: List<ChannelDef> = emptyList(),
     val imported: ImportOrigin? = null,
-)
+    /** The selected car profile at START. Display names can change or be shared. */
+    val carId: String? = null,
+) {
+    val driveSource: DriveSource
+        get() = when {
+            imported != null -> imported.source
+            devices.any { it in DemoDevices } -> DriveSource.DEMO
+            channels.any { it.source == GnssChannels.SOURCE && it.provenance == Provenance.SIMULATED } ->
+                DriveSource.SIMULATOR
+            else -> DriveSource.REAL
+        }
+
+    val eligibleForReference: Boolean
+        get() = driveSource == DriveSource.REAL && (carId != null || car.isBlank())
+
+    /** Unassigned drives form a separate pool. A legacy name cannot identify a car profile. */
+    fun sharesReferenceWith(other: SessionInfo): Boolean =
+        eligibleForReference && other.eligibleForReference && carId == other.carId
+}
+
+enum class DriveSource { REAL, SIMULATOR, DEMO, UNKNOWN }
+
+private val DemoDevices = setOf(Provenance.DemoDevice, "Demo track", "Simulated GPS")
 
 /**
  * Well-known GNSS channels. The VBO exporter maps these to Racelogic standard channels,

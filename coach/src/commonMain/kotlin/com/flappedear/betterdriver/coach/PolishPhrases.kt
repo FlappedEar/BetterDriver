@@ -102,15 +102,24 @@ object PolishPhrases : PhraseBook {
     }
 
     override fun result(moved: List<Moved>, done: Boolean, gainSeconds: Double?): String {
-        val what = moved.joinToString(" · ") { m ->
-            m.by?.let { movedBy(m.advice, it) } ?: words(m.advice).replaceFirstChar(Char::uppercase)
-        }
+        val what = what(moved)
         return when {
             !done -> "$what · jeszcze nie"
             gainSeconds == null -> "$what \u2713"
             else -> "$what \u2713 · ${signedSeconds(gainSeconds, comma = true)}"
         }
     }
+
+    override fun quicker(moved: List<Moved>, ownWay: Boolean, gainSeconds: Double?): String =
+        what(moved) + (if (ownWay) " · po swojemu \u2713" else " · jeszcze nie") +
+            gainSeconds?.let { " · " + signedSeconds(it, comma = true) }.orEmpty()
+
+    override fun untold(moved: List<Moved>): String = what(moved) + " · brak danych"
+
+    override fun change(moved: Moved): String =
+        moved.by?.let { movedBy(moved.advice, it) } ?: words(moved.advice).replaceFirstChar(Char::uppercase)
+
+    private fun what(moved: List<Moved>) = moved.joinToString(" · ", transform = ::change)
 
     private fun movedBy(a: Advice, by: Double): String = when (a) {
         is Advice.Line -> "Apeks ${oneDecimal(abs(by), true)} m " + if (by >= 0) "ciaśniej" else "szerzej"
@@ -119,7 +128,7 @@ object PolishPhrases : PhraseBook {
             "Hamowanie ${abs(by).roundToInt()} m " + if (by >= 0) "później" else "wcześniej"
         is Advice.CarrySpeed -> "Apeks ${abs(by).roundToInt()} km/h " + if (by >= 0) "szybciej" else "wolniej"
         is Advice.Steer -> "Prostowanie ${abs(by).roundToInt()} m " + if (by >= 0) "wcześniej" else "później"
-        is Advice.Gear -> "Na " + GearOn.getOrElse(a.gear - 1) { "biegu ${a.gear}" }
+        is Advice.Gear -> "Na " + onGear(a.gear)
         is Advice.BrakeToThrottle -> "Gaz ${abs(by).roundToInt()} m " + if (by >= 0) "wcześniej" else "później"
     }
 
@@ -141,6 +150,7 @@ object PolishPhrases : PhraseBook {
     override fun praise(corner: Corner, praise: Praise): String = turn(corner) + ", " + when (praise) {
         Praise.Worked -> "to zadziałało"
         Praise.BestYet -> "najlepiej dotąd"
+        Praise.OwnWay -> "szybciej po swojemu"
     }
 
     /** "1, 32, 4" ("jeden, trzydzieści dwa, cztery"); "Najlepsze okrążenie, ..." for a new best. */
@@ -221,4 +231,6 @@ object PolishPhrases : PhraseBook {
 }
 
 /** The gears as "na dwójce" says them (FBBD-326). */
+internal fun onGear(gear: Int): String = GearOn.getOrElse(gear - 1) { "biegu $gear" }
+
 private val GearOn = listOf("jedynce", "dwójce", "trójce", "czwórce", "piątce", "szóstce")

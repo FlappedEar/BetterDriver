@@ -321,9 +321,10 @@ enum class CueKind { Corner, LapTime, Praise, Plan, Refocus }
 
 /**
  * What a praise said (FBBD-243, UI-93 C): a cue at the corner [Worked] (“that worked”), or the corner
- * was driven faster than ever before ([BestYet], “best yet”).
+ * was driven faster than ever before ([BestYet], “best yet”). [OwnWay] (FBBD-532): faster than the target
+ * without doing what the cue asked, and the problem it named gone (“faster your way”).
  */
-enum class Praise { Worked, BestYet }
+enum class Praise { Worked, BestYet, OwnWay }
 
 /**
  * One spoken cue (FBBD-97). [seq] counts the session's cues from 1. For a corner cue, [before] is the
@@ -388,7 +389,8 @@ data class Cue(
  * The pass right after a corner cue (FBBD-28): [improved] says whether the driver moved the way the
  * cue asked; [gainMicros] is the time gained across the corner window against [Cue.before]
  * (positive is faster). [confidence] is how far [after] itself can be trusted (FBBD-177): the
- * review gives the change in numbers only when it and the cue are both High.
+ * review gives the change in numbers only when it and the cue are both High. [improved] says nothing
+ * about time; [outcome] (FBBD-532) has each answer apart, null in a result made without the corner.
  */
 data class CueResult(
     val tMicros: Long,
@@ -397,6 +399,7 @@ data class CueResult(
     val improved: Boolean,
     val gainMicros: Long,
     val confidence: Confidence,
+    val outcome: CueOutcome? = null,
 )
 
 /** What the track screen's cue indicator shows (FBBD-98). */

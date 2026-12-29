@@ -3,6 +3,7 @@
 package com.flappedear.betterdriver.ios
 
 import com.flappedear.betterdriver.analysis.recorded.vboAccelerationsOrNone
+import com.flappedear.betterdriver.analysis.review.LapVideoSource
 import com.flappedear.betterdriver.analysis.review.indexedClips
 import com.flappedear.betterdriver.analysis.review.trackFor
 import com.flappedear.betterdriver.recorder.export.CsvWriter
@@ -14,7 +15,6 @@ import com.flappedear.betterdriver.recorder.store.SessionData
 import com.flappedear.betterdriver.recorder.store.SessionStore
 import com.flappedear.betterdriver.recorder.vbo.VboExport
 import com.flappedear.betterdriver.recorder.vbo.VboVideo
-import com.flappedear.betterdriver.recorder.video.CameraIds
 import com.flappedear.betterdriver.recorder.video.VideoClip
 import com.flappedear.betterdriver.recorder.video.VideoFiles
 import com.flappedear.betterdriver.recorder.video.VideoTimeline
@@ -59,6 +59,19 @@ class SessionExport(
     private val outRoot: String,
 ) {
     private val store = SessionStore(sessionsRoot)
+
+    /** Recheck after a restart too, including a writer killed before it recorded an end event. */
+    fun missingVideo(id: String): List<String> {
+        val dir = "${store.dir(id)}/${VideoFiles.DIR}"
+        val names = NSFileManager.defaultManager.contentsOfDirectoryAtPath(dir, null)
+            .orEmpty().filterIsInstance<String>()
+        val expected = names.map { it.removeSuffix(".part") }.filter { it.endsWith(".mp4", true) }
+        val events = runCatching { store.read(id, samples = false).events }.getOrNull().orEmpty()
+        val index = NSString.stringWithContentsOfFile("$dir/$SessionClipIndexFile", NSUTF8StringEncoding, null)
+            ?.let(::indexedClips).orEmpty()
+        val logged = VideoTimeline.from(events, index).clips.map { it.file }
+        return (expected + logged).distinct().filterNot { Mp4Files.isComplete("$dir/$it") }.sorted()
+    }
 
     /** Session [id] has a whole video file to export with. */
     fun hasVideo(id: String): Boolean = try {
@@ -170,14 +183,14 @@ class SessionExport(
         mkdirs(dir)
         return dir
     }
-
-    private fun mkdirs(dir: String) {
-        if (!NSFileManager.defaultManager.createDirectoryAtPath(dir, true, null, null)) {
-            throw ExportException("cannot create $dir")
-        }
-    }
-
 }
+
+private fun mkdirs(dir: String) {
+    if (!NSFileManager.defaultManager.createDirectoryAtPath(dir, true, null, null)) {
+        throw ExportException("cannot create $dir")
+    }
+}
+
 
 /**
  * The export format named [name] as in Kotlin ("Vbo", "VboVideo", "Csv", "Gpx"), for Swift: the
@@ -283,9 +296,7 @@ internal fun wholeVideoClips(store: SessionStore, id: String): List<VideoClip> {
     val index = NSString.stringWithContentsOfFile("$videoDir/$SessionClipIndexFile", NSUTF8StringEncoding, null)
         ?.let(::indexedClips).orEmpty()
     val timeline = VideoTimeline.from(store.read(id, samples = false).events, index)
-    val present = timeline.clips.filter { Mp4Files.isComplete("$videoDir/${it.file}") }
-    val camera = present.firstOrNull { it.camera == CameraIds.PHONE }?.camera ?: present.firstOrNull()?.camera
-    return present.filter { it.camera == camera }
+    return LapVideoSource.of(timeline, videoDir, Mp4Files::isComplete)?.clips.orEmpty()
 }
 
 /**

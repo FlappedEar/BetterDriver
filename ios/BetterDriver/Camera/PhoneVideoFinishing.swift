@@ -36,6 +36,35 @@ struct PhoneFrameCounts: Equatable {
     var text: String { "captured=\(captured) appended=\(appended) dropped=\(dropped) late=\(late)" }
 }
 
+/// Only publish the final name after AVAssetWriter positively reports success. A kill,
+/// a failed writer (even one with a moov) or a failed rename leaves a non-exportable .part.
+struct PhoneVideoFile {
+    let url: URL
+    var pending: URL { url.appendingPathExtension("part") }
+
+    var taken: Bool {
+        [url, pending].contains { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    @discardableResult
+    func finish(completed: Bool, reason: String, seconds: Double, started: TimeInterval) -> Bool {
+        let elapsed = ProcessInfo.processInfo.systemUptime - started
+        let text = "\(url.lastPathComponent) \(reason) media=\(seconds)s finish=\(elapsed)s"
+        guard completed else {
+            AppLog.w("PhoneCamera", "\(text) failed")
+            return false
+        }
+        do {
+            try FileManager.default.moveItem(at: pending, to: url)
+            AppLog.i("PhoneCamera", "\(text) finished")
+            return true
+        } catch {
+            AppLog.w("PhoneCamera", "\(text) not published: \(error)")
+            return false
+        }
+    }
+}
+
 /// The phone camera's files whose MP4 is still being finished after the file ended (audit 30 Oct
 /// BD-02, FBBD-350 R1). AVAssetWriter.finishWriting runs on its own; until its answer the file has
 /// no index and must not be offered for export or playback. When a session's last file is done,

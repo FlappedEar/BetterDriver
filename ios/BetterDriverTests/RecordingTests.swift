@@ -42,7 +42,7 @@ final class RecordingTests: XCTestCase {
     private func start(receiverHasG: Bool) throws -> LiveSession {
         let info = SessionInfo(
             startUtcMillis: gnss.startUtcMillis, car: "", track: "", devices: ["Phone GPS"],
-            startFinish: nil, channels: GnssChannels.shared.ALL, imported: nil
+            startFinish: nil, channels: GnssChannels.shared.ALL, imported: nil, carId: nil
         )
         return try LiveSession.companion.start(
             sessionsDir: base.appendingPathComponent("sessions").path,
