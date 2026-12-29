@@ -175,10 +175,13 @@ final class BackupModel: ObservableObject {
                 AppLog.i(BackupBridge.tag, "restored (\(replace ? "replace" : "merge")): \(text)")
                 resultLine = Line(text: text)
             } catch {
-                AppLog.w(BackupBridge.tag, "restore failed: \(error.localizedDescription)")
-                resultLine = Line(text: "Restore failed: \(error.localizedDescription)", failed: true)
+                AppLog.w(BackupBridge.tag, "restore interrupted: \(error.localizedDescription)")
+                if BackupBridge.backups.blocked {
+                    resultLine = Line(text: "Restore is unfinished. Try again to finish restoring.")
+                } else {
+                    resultLine = Line(text: "Restore failed before any data changed. \(error.localizedDescription)", failed: true)
+                }
             }
-            // Even a reported failure may have finished on retry after the commit (FBBD-476).
             let blocked = BackupBridge.backups.blocked
             await MainActor.run {
                 self.line = resultLine
@@ -501,6 +504,7 @@ final class RestoreGate: ObservableObject {
     }
 
     func finishRestore(blocked: Bool, reload: () -> Void) {
+        guard restoring else { return }
         if blocked { block() } else { reload() }
         restoring = false
     }
@@ -525,24 +529,32 @@ final class RestoreGate: ObservableObject {
 
     /// Try again: finishes the restore off the main thread, then reloads what the app holds.
     func retry() {
-        guard !trying else { return }
+        guard blocked, !trying else { return }
         trying = true
         Task.detached {
             let usable = BackupBridge.finishOrClear()
             await MainActor.run {
-                self.trying = false
-                guard usable else { return }
-                AppLog.i(BackupBridge.tag, "finished the unfinished restore")
-                if let start = self.whenUsable {
-                    self.whenUsable = nil
-                    start()
+                self.finishRetry(usable: usable) {
+                    BackupModel.shared.line = .init(text: "Restore finished after retry.")
+                    SettingsModel.shared.reload()
+                    NotificationCenter.default.post(name: .tracksChanged, object: nil)
+                    SessionsModel.shared.reload()
                 }
-                SettingsModel.shared.reload()
-                NotificationCenter.default.post(name: .tracksChanged, object: nil)
-                SessionsModel.shared.reload()
-                self.blocked = false
             }
         }
+    }
+
+    /// Resume launch if needed, then refresh once after the commit is complete.
+    func finishRetry(usable: Bool, reload: () -> Void) {
+        trying = false
+        guard blocked, usable else { return }
+        AppLog.i(BackupBridge.tag, "finished the unfinished restore")
+        if let start = whenUsable {
+            whenUsable = nil
+            start()
+        }
+        reload()
+        blocked = false
     }
 }
 

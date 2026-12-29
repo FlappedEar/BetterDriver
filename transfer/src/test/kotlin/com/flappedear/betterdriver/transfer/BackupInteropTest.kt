@@ -285,12 +285,32 @@ class BackupInteropTest {
         val r = sharedRestorer(iphone)
         val staged = sharedUnpack(iphone, bytes)
         assertFailsWith<IllegalStateException> {
-            r.restore(staged, RestoreMode.MERGE, beforeCommit = { error("recording started") })
+            UnfinishedRestore(r).restore(staged, RestoreMode.MERGE, beforeCommit = { error("recording started") })
         }
         assertFalse(File(iphone, "tracks").exists(), "nothing changes when stopped before the commit")
         assertFalse(r.pending)
         r.clearStaging()
         assertFalse(File(iphone, "backup-staging").exists())
+    }
+
+    @Test
+    fun aRecoveredCommitReportsTheChangesAndSurvivesReopening() {
+        val bytes = androidBackup(device("pixel"), sessions = false)
+        val phone = File(tmp, "phone").apply { mkdirs() }
+        TrackStore(File(phone, "tracks")).save(track("c"), nowUtcMillis = 3_000)
+        val gate = UnfinishedRestore(sharedRestorer(phone))
+        val blockMove = File(phone, "backup-staging/restore/old")
+        val result = gate.restore(
+            sharedUnpack(phone, bytes), RestoreMode.MERGE,
+            beforeCommit = { blockMove.writeText("busy") },
+            log = { _, _ -> blockMove.delete() },
+        )
+        assertFalse(gate.blocked)
+        assertTrue(result.recovered)
+        assertEquals(2, result.tracksAdded)
+        assertTrue(BackupTexts.result(result).contains("after retry"))
+        assertFalse(sharedRestorer(phone).finishPending())
+        assertEquals(setOf("a", "b", "c"), TrackStore(File(phone, "tracks")).all().map { it.id }.toSet())
     }
 
     @Test
@@ -304,7 +324,10 @@ class BackupInteropTest {
         val oldDir = File(iphone, "backup-staging/restore/old")
         // A file where the old copy goes: moving the live tracks aside fails after the commit.
         assertFailsWith<IOException> {
-            r.restore(staged, RestoreMode.MERGE, beforeCommit = { oldDir.parentFile.mkdirs(); oldDir.writeText("x") })
+            gate.restore(staged, RestoreMode.MERGE, beforeCommit = {
+                oldDir.parentFile.mkdirs()
+                oldDir.writeText("x")
+            })
         }
         assertTrue(r.pending)
         assertTrue(gate.blocked, "nothing may read or write the data")

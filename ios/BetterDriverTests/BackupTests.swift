@@ -76,6 +76,27 @@ final class BackupTests: XCTestCase {
         XCTAssertFalse(gate.beginRestore())
     }
 
+    @MainActor
+    func testRestoreRefreshesOnceAndDefersRefreshWhileTheDataIsBlocked() {
+        let gate = RestoreGate()
+        var reloads = 0
+        for expected in [1, 2] {
+            // Both a successful recovery and an error before commit leave usable data.
+            XCTAssertTrue(gate.beginRestore())
+            gate.finishRestore(blocked: false) { reloads += 1 }
+            gate.finishRestore(blocked: false) { XCTFail("duplicate completion") }
+            XCTAssertEqual(reloads, expected)
+        }
+        XCTAssertTrue(gate.beginRestore())
+        gate.finishRestore(blocked: true) { XCTFail("unfinished data") }
+        gate.finishRetry(usable: false) { XCTFail("still blocked") }
+        XCTAssertTrue(gate.blocked)
+        gate.finishRetry(usable: true) { reloads += 1 }
+        gate.finishRetry(usable: true) { XCTFail("duplicate retry") }
+        XCTAssertEqual(reloads, 3)
+        XCTAssertTrue(gate.canWrite)
+    }
+
     func testABackupRestoresOnAnotherDeviceWithItsTracksAndSettings() throws {
         let phone = try device("phone")
         _ = try library(phone).createAt(lat: 52.0, lon: 21.0, name: "Backup test")
