@@ -10,7 +10,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+
+private const val ReconnectMillis = 500L
 
 /** A camera answered Set Shutter [action] ([START] or [STOP]) at [sessionUs] on the session clock, or gave up then. */
 data class GoProAck(val action: String, val ok: Boolean, val sessionUs: Long) {
@@ -66,6 +70,7 @@ class OpenGoProCamera(
     val state: StateFlow<VideoSourceState> = _state.asStateFlow()
 
     private val client = GoProClient(link, scope)
+    private val stopping = Mutex()
     private var job: Job? = null
     private var connected = false
     private var sessionClock: (() -> Long)? = null
@@ -98,12 +103,15 @@ class OpenGoProCamera(
     }
 
     /** Stops recording; returns when the camera answered or gave up. */
-    @Suppress("TooGenericExceptionCaught") // Any failure only ends this camera, never the session.
-    suspend fun stop() {
-        val running = job
+    suspend fun stop() = stopping.withLock {
+        val running = job ?: return@withLock
+        running.cancel()
+        running.join()
+        finish()
         job = null
-        running?.cancel()
-        running?.join()
+    }
+
+    private suspend fun finish() {
         val started = recording ?: run {
             // Stopped while starting: the shutter command may have gone out, so turn it off.
             if (connected) {
@@ -114,17 +122,7 @@ class OpenGoProCamera(
             return
         }
         _state.value = VideoSourceState.Stopping
-        val stopped = withTimeoutOrNull(connectTimeoutMillis) {
-            try {
-                ensureConnected()
-                client.send(OpenGoPro.shutter(false))
-                true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                false
-            }
-        } == true
+        val stopped = withTimeoutOrNull(connectTimeoutMillis) { stopWithReconnect() } == true
         val at = sessionClock?.invoke()
         if (at != null) acks(GoProAck(GoProAck.STOP, stopped, at))
         if (stopped && at != null) {
@@ -134,6 +132,23 @@ class OpenGoProCamera(
             _state.value = VideoSourceState.Failed("GoPro did not stop; stop it by hand")
         }
         disconnectQuietly()
+    }
+
+    // A disconnect can race the last keep-alive. Only a successful shutter response confirms STOP.
+    @Suppress("TooGenericExceptionCaught") // Platform BLE transports can also throw permission and link errors.
+    private suspend fun stopWithReconnect(): Boolean {
+        while (true) {
+            try {
+                ensureConnected()
+                client.send(OpenGoPro.shutter(false))
+                return true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                disconnectQuietly()
+                delay(ReconnectMillis)
+            }
+        }
     }
 
     /** Stops listening to the link; the camera is not used again. */

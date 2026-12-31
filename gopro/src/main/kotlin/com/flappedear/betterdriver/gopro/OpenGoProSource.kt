@@ -47,6 +47,9 @@ class OpenGoProSource(
         camera.start(session.sessionClock) { r -> withContext(io) { GoProRecordings(session.videoDir).put(r) } }
     }
 
+    /** Release the BLE response collector when the session owner discards this source. */
+    fun close() = camera.close()
+
     override suspend fun stop(): List<VideoClip> {
         camera.stop()
         return emptyList()

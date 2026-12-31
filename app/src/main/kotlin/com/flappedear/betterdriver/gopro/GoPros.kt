@@ -23,8 +23,8 @@ import com.flappedear.betterdriver.setup.GoProModel
 import com.flappedear.betterdriver.setup.VideoMode
 import com.flappedear.betterdriver.setup.VideoSize
 import com.flappedear.betterdriver.shell.SetupRepo
-import com.flappedear.betterdriver.video.VideoSourceKind
 import com.flappedear.betterdriver.video.VideoSessionContext
+import com.flappedear.betterdriver.video.VideoSourceKind
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -33,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -91,19 +92,11 @@ class GoPros private constructor(private val context: Context) {
     private var sources: List<OpenGoProSource> = emptyList()
     private var sourceLogs: List<Job> = emptyList()
 
-    /** True while a session records; no download or import starts then. */
-    val recording: Boolean get() = liveSession != null
-
-    /**
-     * Called with every recorder state: [sessionId] is the running session, or null when none runs.
-     * [startNanos] is the session start on System.nanoTime, which both processes share.
-     */
-    fun onRecorderState(sessionId: String?, startUtcMillis: Long, startNanos: Long?) {
-        val current = liveSession
-        if (sessionId == current) return
-        if (current != null) end()
-        if (sessionId != null && startNanos != null) begin(sessionId, startUtcMillis, startNanos)
-    }
+    /** Screen state gates downloads. Only the recorder's binding starts or stops a shutter. */
+    internal var recorderRunning by mutableStateOf(false)
+    val recording: Boolean get() = recorderRunning || liveSession != null
+    internal val sessions = GoProSessionOwner(scope, ::begin, ::end)
+    internal fun enabled() = setup.forSession().active().appCameras.any { it.model == EquipmentModel.GOPRO }
 
     private fun begin(sessionId: String, startUtcMillis: Long, startNanos: Long) {
         liveSession = sessionId
@@ -137,17 +130,26 @@ class GoPros private constructor(private val context: Context) {
         sources.forEach { source -> scope.launch { source.start(session) } }
     }
 
-    private fun end() {
-        liveSession = null
+    private suspend fun end() {
         val stopping = sources
         val logs = sourceLogs
         sources = emptyList()
         sourceLogs = emptyList()
-        stopping.forEachIndexed { i, source ->
-            scope.launch {
-                source.stop()
-                logs.getOrNull(i)?.cancel()
+        try {
+            coroutineScope {
+                stopping.forEachIndexed { i, source ->
+                    launch {
+                        try {
+                            source.stop()
+                        } finally {
+                            source.close()
+                            logs.getOrNull(i)?.cancel()
+                        }
+                    }
+                }
             }
+        } finally {
+            liveSession = null
         }
     }
 
