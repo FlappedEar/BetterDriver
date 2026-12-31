@@ -1,13 +1,9 @@
 package com.flappedear.betterdriver.ios
 
-import com.flappedear.betterdriver.coach.Advice
 import com.flappedear.betterdriver.coach.CoachLanguage
 import com.flappedear.betterdriver.coach.CoachSettings
 import com.flappedear.betterdriver.coach.CoachSettingsFile
-import com.flappedear.betterdriver.coach.Corner
-import com.flappedear.betterdriver.coach.PhraseBook
 import com.flappedear.betterdriver.coach.Speech
-import com.flappedear.betterdriver.coach.Turn
 import com.flappedear.betterdriver.coach.Verbosity
 import com.flappedear.betterdriver.coach.VoiceMode
 import com.flappedear.betterdriver.setup.EquipmentKind
@@ -160,15 +156,11 @@ object SettingsCore {
     val minPitch: Float = Speech.MinPitch
     val maxPitch: Float = Speech.MaxPitch
 
-    /** The cue Test voice says, as on Android: "Turn 2, brake 10 metres later, 100 before the turn". */
-    fun sampleCue(language: CoachLanguage): String = PhraseBook.of(language).corner(
-        Corner(SampleCorner, 0.0, 0.0, 0.0, 0.0, Turn.Straight),
-        Advice.BrakeLater(SampleMeters, at = SampleAt),
-    )
-
-    private const val SampleCorner = 2
-    private const val SampleAt = 100
-    private const val SampleMeters = 10
+    /** Manual sound check in Settings. It must never sound like a driving instruction. */
+    fun sampleCue(language: CoachLanguage): String = when (language) {
+        CoachLanguage.English -> "This is a voice test."
+        CoachLanguage.Polish -> "To jest próba głosu."
+    }
 
     fun withVerbosity(s: CoachSettings, v: Verbosity): CoachSettings = s.copy(verbosity = v)
 

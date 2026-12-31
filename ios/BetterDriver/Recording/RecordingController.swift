@@ -63,6 +63,12 @@ enum BundledCircuits {
     }()
 }
 
+protocol RecordingVoice: CoachSpeaker {
+    func shutdown()
+}
+
+extension CoachVoice: RecordingVoice {}
+
 /// Runs one recording on the iPhone (FBBD-332), as the Android recorder service does: the session
 /// with its live timing (LiveSession), the receiver's link feeding it, and the track screen's values
 /// read four times a second. The screen stays on while recording.
@@ -102,13 +108,10 @@ final class RecordingController: ObservableObject {
     private var obd: ObdLink?
     private var heartRate: HeartRateStrapLink?
     private var tyres: TpmsBridgeLink?
-    private var voice: CoachVoice?
+    private var voice: RecordingVoice?
     /// The track screen's frames while recording (FBBD-376).
     private var frames: FrameMeter?
     private var timer: Timer?
-    /// The coach's voice check while the camera records sound, away from a saved track (FBBD-466).
-    private var voiceCheck = VoiceCheck()
-    private var startedAt = Date()
     private let activity = RecordingActivity()
 
     var isRecording: Bool { session != nil }
@@ -126,6 +129,16 @@ final class RecordingController: ObservableObject {
             MainActor.assumeIsolated { self?.stop() }
         }
     }
+
+    #if DEBUG || targetEnvironment(simulator)
+    /// Drive the real refresh and stop paths with a file-backed session, without starting sensors.
+    func attachForTesting(_ live: LiveSession, camera: PhoneCamera, voice: RecordingVoice?) {
+        precondition(session == nil)
+        session = live
+        self.camera = camera
+        self.voice = voice
+    }
+    #endif
 
     /// The RaceBox used last, so the sheet can mark it (UI-285 B).
     var lastReceiverName: String {
@@ -275,8 +288,6 @@ final class RecordingController: ObservableObject {
         meter.start()
         UIApplication.shared.isIdleTimerDisabled = true
         activity.start(at: Date())
-        voiceCheck = VoiceCheck()
-        startedAt = Date()
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
@@ -486,19 +497,9 @@ final class RecordingController: ObservableObject {
         }
     }
 
-    /// Says the voice check when it is due (FBBD-466): only with the coach on and the camera recording sound.
-    private func checkVoice(_ now: LiveScreen) {
-        guard let voice, camera != nil, AudioSessionUse.shared.recording else { return }
-        let elapsed = Date().timeIntervalSince(startedAt)
-        guard voiceCheck.due(elapsed: elapsed, atSavedTrack: now.placeSaved, speaking: voice.speaking) else { return }
-        let text = SettingsCore.shared.sampleCue(language: SettingsModel.shared.coach.language)
-        let said = voice.say(text: text, speech: VoiceCheckSpeech(number: voiceCheck.said))
-        AppLog.i("VoiceCheck", "check \(voiceCheck.said) at \(Int(elapsed)) s: \(said ? "said" : "not said")")
-    }
-
-    private func refresh() {
+    func refresh(_ snapshot: LiveScreen? = nil, at date: Date = Date()) {
         guard let live = session else { return }
-        let now = live.screen()
+        let now = snapshot ?? live.screen()
         if let reason = now.stoppedReason, reason != "user" {
             // Ended by the recorder itself (storage full, write error): the files stay for recovery.
             raceBox?.stop()
@@ -518,8 +519,7 @@ final class RecordingController: ObservableObject {
         gnssSound(now.gnss)
         // The banner's changes go into the session and the drive's log for the drive's check (FBBD-64), as on Android.
         _ = live.gnssBanner(screen: now)
-        checkVoice(now)
-        checkVideoSpace()
+        checkVideoSpace(at: date)
         let obdOn = obd?.status().state == ObdLinkState.connected
         // A RaceBox's accelerometer or, with phone GPS, the phone's own (FBBD-337): G either way.
         let model = TrackScreenModel(
@@ -533,10 +533,10 @@ final class RecordingController: ObservableObject {
 
     /// Reads free space every 30 s while the phone camera records, so the track screen warns with
     /// minutes of video left, not at the recorder's 200 MiB (FBBD-467). Only reads: the recording goes on.
-    private func checkVideoSpace() {
+    private func checkVideoSpace(at date: Date) {
         guard camera != nil else { return }
-        if let last = videoSpaceCheckedAt, Date().timeIntervalSince(last) < 30 { return }
-        videoSpaceCheckedAt = Date()
+        if let last = videoSpaceCheckedAt, date.timeIntervalSince(last) < 30 { return }
+        videoSpaceCheckedAt = date
         let free = VideoStorage.freeBytes()
         let warning = VideoStorage.warning(freeBytes: free, mode: phoneVideoMode)
         if warning != nil && videoSpaceWarning == nil {
