@@ -245,7 +245,13 @@ fun analyzeLine(
         ?.let { it * PushLapShare }
     val own = reader.read(LineSession(session, analysis.laps, ""), referenceNumber, pace) ?: return null
     val read = mutableListOf(own)
-    for (other in others) reader.read(other, null)?.let { read += it }
+    var older: SessionLines? = null
+    for (other in others) {
+        val recent = read.size <= GearHistorySessions
+        val lines = reader.read(other, null, includeGear = recent) ?: continue
+        if (recent) read += lines else older = older?.combineLines(lines) ?: lines
+    }
+    older?.let { read += it }
     return lineOf(reader, read, thresholds)
 }
 
@@ -277,7 +283,9 @@ internal fun lineOf(reader: LineReader, read: List<SessionLines>, thresholds: Li
             own.pace?.median?.getOrNull(k),
         )
     }
-    return LineAnalysis(reference.number, reference.lapSeconds, corners, read.sumOf { it.laps }, read.size, gearbox)
+    return LineAnalysis(
+        reference.number, reference.lapSeconds, corners, read.sumOf { it.laps }, read.sumOf { it.sessions }, gearbox,
+    )
 }
 
 /** Overload for a list of sessions already read. */
@@ -304,6 +312,7 @@ internal class SessionLines(
     val drive: List<DriveSample> = emptyList(),
     /** Per window, every eligible lap's slowest point (FBBD-326); empty lists without engine speed. */
     val apexes: List<List<ApexReading>> = emptyList(),
+    val sessions: Int = 1,
 )
 
 internal class ReferenceLap(val number: Int, val lapSeconds: Double, val passes: List<LinePass?>)
@@ -342,7 +351,12 @@ internal class LineReader(
      * With [paceLimitSeconds], every lap's times as well ([PaceLaps]).
      */
     @Suppress("ReturnCount", "LongMethod", "CyclomaticComplexMethod")
-    fun read(source: LineSession, referenceNumber: Int?, paceLimitSeconds: Double? = null): SessionLines? {
+    fun read(
+        source: LineSession,
+        referenceNumber: Int?,
+        paceLimitSeconds: Double? = null,
+        includeGear: Boolean = true,
+    ): SessionLines? {
         val laps = source.laps.timedLaps.filter { it.referenceEligible }
         if (laps.isEmpty()) return null
         val probe = LineProbe(source.session, axis)
@@ -405,7 +419,7 @@ internal class LineReader(
             }
             PaceLaps(laps.map { it.durationSeconds }, seconds, median)
         }
-        val drive = driveSamples(source.session)
+        val drive = if (includeGear) driveSamples(source.session) else emptyList()
         val apexes = windows.indices.map { k ->
             if (drive.isEmpty()) {
                 emptyList()

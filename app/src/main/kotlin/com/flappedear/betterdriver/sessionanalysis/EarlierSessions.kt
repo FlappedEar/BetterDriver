@@ -1,7 +1,6 @@
 package com.flappedear.betterdriver.sessionanalysis
 
 import com.flappedear.betterdriver.analysis.summary.EarlierSessions
-import com.flappedear.betterdriver.analysis.summary.MaxEarlierScanned
 import com.flappedear.betterdriver.analysis.summary.readEarlierSessions
 import com.flappedear.betterdriver.recorder.log.DebugLog
 import com.flappedear.betterdriver.recorder.store.SessionStore
@@ -9,9 +8,6 @@ import com.flappedear.betterdriver.recorder.store.StoredSession
 import com.flappedear.betterdriver.timing.track.Track
 import java.text.DateFormat
 import java.util.Date
-
-/** Of at most this many earlier sessions, at any track (the shared core's, as on iOS). */
-internal const val MaxScannedSessions = MaxEarlierScanned
 
 /** A session's name on screen: when it started, in the phone's own date style. */
 internal fun sessionLabel(startUtcMillis: Long): String =
