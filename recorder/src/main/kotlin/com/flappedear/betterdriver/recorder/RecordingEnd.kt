@@ -1,5 +1,7 @@
 package com.flappedear.betterdriver.recorder
 
+import java.util.concurrent.Executor
+import java.util.concurrent.FutureTask
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -54,6 +56,27 @@ class RecordingEnd(private val recording: Recording, private val onEnded: (reaso
     }
 
     companion object {
+        /**
+         * Called off the host thread. [owner] queues work on that single thread, even when called
+         * from it. Register and publish in the same turn: an already stopped writer queues its end
+         * behind publication, never before it (FBBD-554). Only the control thread waits here.
+         * False means the host must skip starting sources and acquiring its wake lock.
+         */
+        fun register(
+            recording: Recording,
+            owner: Executor,
+            onEnded: (String) -> Unit,
+            publish: (RecordingEnd) -> Unit,
+        ): Boolean {
+            val registration = FutureTask {
+                val end = RecordingEnd(recording) { reason -> owner.execute { onEnded(reason) } }
+                publish(end)
+                recording.finalStatus == null && !end.isEnded
+            }
+            owner.execute(registration)
+            return registration.get()
+        }
+
         /** As [Recording.stop]'s own default. */
         const val StopWaitMs = 10_000L
     }

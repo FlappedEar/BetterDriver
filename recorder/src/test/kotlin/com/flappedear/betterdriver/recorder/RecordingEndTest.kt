@@ -8,6 +8,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -50,6 +51,61 @@ class RecordingEndTest {
     }
 
     private val config = RecorderConfig(storageCheckIntervalMs = 1)
+
+    @Test
+    fun storageFullBeforePublicationLeavesNoActiveSessionAndAllowsAnotherStart() {
+        val store = SessionStore(tmp)
+        val storage = HeldStorage().apply { free = 20L * 1024 * 1024 }
+        val recorder = Recorder(store, storage = storage)
+        val owner = Executors.newSingleThreadExecutor()
+        var active: RecordingEnd? = null
+        val ended = mutableListOf<String>()
+        val started = mutableListOf<String>()
+
+        fun attach(recording: Recording): RecordingEnd {
+            lateinit var registration: RecordingEnd
+            val running = RecordingEnd.register(recording, owner, onEnded = { reason ->
+                if (active != null) {
+                    active = null
+                    ended += reason
+                }
+            }) { end ->
+                check(active == null)
+                registration = end
+                active = end
+            }
+            if (running) started += recording.id
+            return registration
+        }
+
+        try {
+            val first = recorder.start(info)
+            assertTrue(first.awaitStopped(5_000))
+            assertEquals("storage_full", first.finalStatus?.reason)
+            val end = attach(first)
+            assertTrue(end.stop("user"))
+            owner.submit {}.get()
+            assertEquals(listOf("storage_full"), ended)
+            assertEquals(null, active)
+            assertTrue(started.isEmpty(), "no sources or wake lock for a stopped writer")
+
+            storage.free = Long.MAX_VALUE
+            val second = recorder.start(info)
+            try {
+                val next = attach(second)
+                assertEquals(next, active)
+                assertEquals(listOf(second.id), started)
+                assertTrue(next.stop("user"))
+                owner.submit {}.get()
+                assertEquals(null, active)
+                assertEquals(listOf("storage_full", "user"), ended)
+            } finally {
+                second.stop("user")
+            }
+        } finally {
+            owner.shutdownNow()
+        }
+    }
 
     @Test
     fun `a stop the writer does not finish in time is not an end, and the real end comes once`() {
