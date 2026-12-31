@@ -38,6 +38,7 @@ import com.flappedear.betterdriver.debug.DebugLogRows
 import com.flappedear.betterdriver.feature.track.TrackScreen
 import com.flappedear.betterdriver.gopro.GoPros
 import com.flappedear.betterdriver.gopro.rememberGoProFilePicker
+import com.flappedear.betterdriver.recorder.SessionStop
 import com.flappedear.betterdriver.recorder.log.DebugLog
 import com.flappedear.betterdriver.recording.CarRef
 import com.flappedear.betterdriver.recording.GnssSound
@@ -240,7 +241,9 @@ private fun FollowRecording(nav: NavHostController, recorder: RecorderClient, se
     LaunchedEffect(starting) {
         if (starting) VideoExports.get(context).stopForRecording()
     }
-    LaunchedEffect(recording) {
+    val saving = recorder.state.stop?.saving == true
+    LaunchedEffect(recording, saving) {
+        if (saving) return@LaunchedEffect
         if (recording) {
             val current = nav.currentDestination
             if (current != null && current.route != Routes.Track) nav.navigate(Routes.Track)
@@ -265,6 +268,8 @@ private fun Drive(
     val recording = recorder.state.recording || recorder.state.starting
     HomeScreen(
         pinned = rememberDrivePinned(tracks.here, sessions),
+        stopNotice = SessionStop.notice(recorder.state.stop, sessions.list, sessions.recovering),
+        saving = recorder.state.stop?.saving == true,
         // While recording, the card shows what the running session uses, not later Settings changes.
         setup = if (recording) repo.forSession() else repo.setup,
         recording = recording,
@@ -377,6 +382,7 @@ private fun SessionsRoute(nav: NavHostController, sessions: Sessions, repo: Setu
                 modifier = listModifier,
                 header = {
                     SessionsHeader(sessions.list.any(), updates, updatesBlocked) { nav.navigate(Routes.Review) }
+                    SessionStop.notice(recorder.state.stop, sessions.list, sessions.recovering)?.let { Text(it) }
                 },
                 transfer = rememberSessionTransfer(recording = recording),
                 videoExport = videoExport,

@@ -84,9 +84,11 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     cameraAllowed: Boolean = true,
     pinned: DrivePinned = DrivePinned(),
+    stopNotice: String? = null,
+    saving: Boolean = false,
     reach: @Composable () -> Map<String, Reach> = { emptyMap() },
 ) {
-    val canStart = recording || setup.active().gnss != null
+    val canStart = !saving && (recording || setup.active().gnss != null)
     var choosing by rememberSaveable { mutableStateOf(false) }
     Column(modifier.fillMaxSize()) {
         ShellTopBar("Drive")
@@ -94,8 +96,9 @@ fun HomeScreen(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            stopNotice?.let { HealthCard { Text(it) } }
             StartButton(
-                if (canStart) trackName ?: "No track detected" else "No GNSS receiver",
+                startLabel(saving, canStart, trackName),
                 enabled = canStart,
                 // While recording START goes back to the running session; else it opens the list.
                 onStart = {
@@ -107,7 +110,7 @@ fun HomeScreen(
                 },
                 modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 4.dp),
             )
-            if (!canStart) {
+            if (!canStart && !saving) {
                 HealthCard {
                     Text(
                         "Add a GNSS receiver to start",
@@ -141,6 +144,12 @@ fun HomeScreen(
             }
         }
     }
+}
+
+private fun startLabel(saving: Boolean, canStart: Boolean, trackName: String?): String = when {
+    saving -> "Saving session…"
+    canStart -> trackName ?: "No track detected"
+    else -> "No GNSS receiver"
 }
 
 /** "Next session here": the corners the last session here left to work on, and their time a lap. */

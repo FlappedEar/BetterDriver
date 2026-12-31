@@ -1,6 +1,7 @@
 package com.flappedear.betterdriver.recorder
 
 import com.flappedear.betterdriver.recorder.fake.FakeGnss
+import com.flappedear.betterdriver.recorder.store.SessionFiles
 import com.flappedear.betterdriver.recorder.store.SessionState
 import com.flappedear.betterdriver.recorder.store.SessionStore
 import org.junit.jupiter.api.Timeout
@@ -122,5 +123,40 @@ class RecordingEndTest {
         end.stop("user")
         Thread.sleep(200)
         assertEquals(listOf("storage_full"), ends.toList())
+    }
+
+    @Test
+    fun aDelayedMetadataFailureStaysWithTheSessionAfterAnotherStartAndReopening() {
+        val store = SessionStore(tmp)
+        val storage = HeldStorage()
+        val rec = Recorder(store, config, storage).start(info)
+        val results = Collections.synchronizedList(mutableListOf<SessionStop>())
+        val end = RecordingEnd(rec) { results += SessionStop(rec.id, it) }
+        rec.submit(SampleSet(0L, gnss.fix(0)))
+        storage.hold = true
+        assertTrue(storage.entered.await(5, TimeUnit.SECONDS))
+        // Force only the last metadata write to fail. The sample chunk can still be recovered.
+        assertTrue(File(rec.dir, SessionFiles.FINISHED + ".tmp").mkdir())
+        val pending = SessionStop(rec.id)
+        assertFalse(end.stop("user", timeoutMs = 1000))
+        assertEquals(pending, pending.update(rec.id, SessionStop("older", "user")))
+        assertTrue(SessionStop.notice(pending, emptyList(), false)!!.startsWith("Saving"))
+        storage.release.countDown()
+        assertTrue(rec.awaitStopped(5_000))
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (results.isEmpty() && System.nanoTime() < deadline) Thread.sleep(5)
+        val result = results.single()
+        assertEquals(SessionStop(rec.id, "error"), result)
+        assertEquals(result, pending.update(null, result))
+        assertTrue(SessionStop.notice(result, emptyList(), true)!!.contains("Write failed"))
+        val next = Recorder(store).start(info)
+        assertTrue(next.stop())
+        val restarted = SessionStore(tmp)
+        restarted.recoverInterrupted()
+        val sessions = restarted.list()
+        assertTrue(SessionStop.notice(null, sessions, false)!!.contains(rec.id))
+        assertEquals(1, restarted.read(rec.id).sampleSets.size)
+        val clean = sessions.filter { it.id == next.id }
+        assertEquals(null, SessionStop.notice(SessionStop(next.id, "user"), clean, false))
     }
 }
