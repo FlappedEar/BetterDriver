@@ -16,6 +16,7 @@ import com.flappedear.betterdriver.recorder.store.SessionData
 import com.flappedear.betterdriver.recorder.store.SessionFiles
 import com.flappedear.betterdriver.recorder.store.SessionState
 import com.flappedear.betterdriver.recorder.store.SessionStore
+import com.flappedear.betterdriver.recorder.video.PhoneVideoExport
 import com.flappedear.betterdriver.timing.geo.GeoPoint
 import com.flappedear.betterdriver.timing.live.Lap
 import com.flappedear.betterdriver.timing.live.LapEvent
@@ -25,10 +26,12 @@ import com.flappedear.betterdriver.timing.live.toFix
 import com.flappedear.betterdriver.timing.track.Track
 import com.flappedear.betterdriver.timing.track.TrackEvent
 import com.flappedear.betterdriver.timing.track.TrackLine
+import com.flappedear.betterdriver.video.mp4.Mp4Reader
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.util.Properties
 import kotlin.math.PI
 import kotlin.math.cos
@@ -324,6 +327,55 @@ class SessionBundleTest {
         } finally {
             lock.release()
         }
+    }
+
+    @Test
+    fun aTimeoutNeverUnlocksAnUnfinishedCameraOrItsIndex() {
+        val store = SessionStore(File(tmp, "phone"))
+        val dir = session(store, fixes = 5)
+        val video = File(dir, "video")
+        val first = PhoneVideoExport.begin(video)
+        val second = PhoneVideoExport.begin(video)
+        first.ready()
+        val out = ByteArrayOutputStream()
+        assertFailsWith<IOException> { PhoneVideoExport.awaitReady(dir, timeoutMs = 5) }
+        assertFailsWith<IOException> { SessionBundle.write(store, dir, null, out) }
+        assertEquals(0, out.size())
+        File(video, "clips.json").appendText("\n")
+        second.ready()
+        PhoneVideoExport.awaitReady(dir, timeoutMs = 0)
+        SessionBundle.write(store, dir, null, out)
+        assertTrue(out.size() > 0)
+    }
+
+    private fun box(type: String, size: Int) = ByteBuffer.allocate(size)
+        .putInt(size).put(type.toByteArray(Charsets.US_ASCII)).array()
+
+    @Test
+    fun aClosingMovieCannotTravelWithAValidChecksumForItsPrefix() {
+        val store = SessionStore(File(tmp, "phone"))
+        val dir = session(store, fixes = 5)
+        val mp4 = File(dir, "video/phone_0001.mp4")
+        mp4.writeBytes(box("ftyp", 16) + box("mdat", 131_072 - 16))
+        assertFalse(Mp4Reader.isComplete(mp4))
+        val before = SessionBundle.contents(dir).takeWhile { it.second != mp4 }.sumOf { it.second.length() }
+        var sent = 0L
+        val partial = ByteArrayOutputStream()
+        assertFailsWith<IOException> {
+            SessionBundle.write(store, dir, null, partial) { n ->
+                if (sent <= before && sent + n > before) mp4.appendBytes(box("moov", 8_192))
+                sent += n
+            }
+        }
+        assertTrue(Mp4Reader.isComplete(mp4))
+        val tablet = SessionStore(File(tmp, "tablet"))
+        val inbox = SessionInbox(tablet, File(tmp, "receiving"))
+        assertFailsWith<IOException> { inbox.receive(partial.toByteArray().inputStream()) }
+        val received = inbox.receive(bundle(store, dir).inputStream())
+        assertTrue(inbox.accept(received, replace = false))
+        val copy = File(tablet.dir(dir.name), "video/phone_0001.mp4")
+        assertContentEquals(mp4.readBytes(), copy.readBytes())
+        assertTrue(Mp4Reader.isComplete(copy))
     }
 
     @Test

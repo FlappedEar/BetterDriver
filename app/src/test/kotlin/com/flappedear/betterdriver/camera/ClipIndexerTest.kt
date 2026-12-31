@@ -1,5 +1,6 @@
 package com.flappedear.betterdriver.camera
 
+import com.flappedear.betterdriver.recorder.video.PhoneVideoExport
 import com.flappedear.betterdriver.video.VideoClip
 import com.flappedear.betterdriver.video.VideoIndex
 import org.junit.Assert.assertEquals
@@ -8,6 +9,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Phone video progress reaches the clip index (FBBD-21). */
 class ClipIndexerTest {
@@ -89,6 +95,52 @@ class ClipIndexerTest {
             Thread.sleep(PollMillis)
         }
     }
+
+    @Test
+    fun exportWaitsForEveryMuxerAndTheLastIndexWrite() {
+        val session = tmp.newFolder("export")
+        val index = VideoIndex(session)
+        assertTrue(index.videoDir.mkdir())
+        val clips = ClipIndexer(index)
+        val ready = CountDownLatch(1)
+        clips.export.begin()
+        for (i in 1..2) {
+            val name = "phone_000$i.mp4"
+            clips.started(name, i * 1_000_000L)
+            File(index.videoDir, name).writeBytes(box("ftyp") + box("mdat") + box("moov"))
+            clips.finished(name, 900_000L)
+        }
+        clips.export.handedOver("phone_0001.mp4")
+        clips.export.stop { ready.countDown() }
+        assertEquals(1L, ready.count)
+        assertTrue(runCatching { PhoneVideoExport.awaitReady(session, 0) }.exceptionOrNull() is IOException)
+        clips.export.closed("phone_0001.mp4")
+        assertTrue(ready.await(5, TimeUnit.SECONDS))
+        PhoneVideoExport.awaitReady(session, 0)
+        assertEquals(listOf(900_000L, 900_000L), index.clips().map { it.durationUs })
+    }
+
+    @Test
+    fun anEarlyCloseDoesNotReleaseAMovieWithoutItsFinalIndexEntry() {
+        val session = tmp.newFolder("no-index")
+        val index = VideoIndex(session)
+        assertTrue(index.videoDir.mkdir())
+        val jobs = mutableListOf<Runnable>()
+        val export = CameraExport(index) { jobs += it }
+        export.begin()
+        val name = "phone_0001.mp4"
+        File(index.videoDir, name).writeBytes(box("ftyp") + box("mdat") + box("moov"))
+        export.started(name)
+        export.closed(name)
+        export.handedOver(name)
+        export.finished(name, 900_000L)
+        export.stop {}
+        jobs.single().run()
+        assertTrue(runCatching { PhoneVideoExport.awaitReady(session, 0) }.exceptionOrNull() is IOException)
+    }
+
+    private fun box(type: String) = ByteBuffer.allocate(16)
+        .putInt(16).put(type.toByteArray(Charsets.US_ASCII)).array()
 
     private fun awaitClip(index: VideoIndex, done: (VideoClip) -> Boolean): VideoClip {
         val until = System.currentTimeMillis() + WaitMillis

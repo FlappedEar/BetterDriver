@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.core.content.FileProvider
 import com.flappedear.betterdriver.recorder.log.DebugLog
 import com.flappedear.betterdriver.recorder.store.SessionStore
+import com.flappedear.betterdriver.recorder.video.PhoneVideoExport
 import com.flappedear.betterdriver.recording.sessionsDir
 import com.flappedear.betterdriver.recording.tracksDir
 import com.flappedear.betterdriver.timing.track.Track
@@ -67,6 +68,7 @@ class Transfers private constructor(private val context: Context) {
     /** Prepares the session's bundle, then hands its shareable address to [onReady] on the main thread. */
     fun sendSession(id: String, onReady: (Uri) -> Unit) = work(sessionKey(id)) { progress ->
         val dir = store.dir(id)
+        PhoneVideoExport.awaitReady(dir)
         val total = SessionBundle.size(dir)
         removeOld()
         if (outgoingDir.usableSpace < total + SpaceMarginBytes) {
@@ -87,6 +89,7 @@ class Transfers private constructor(private val context: Context) {
     /** Writes the session's bundle to [uri], a file the user picked. */
     fun saveSession(id: String, uri: Uri) = work(sessionKey(id)) { progress ->
         val dir = store.dir(id)
+        PhoneVideoExport.awaitReady(dir)
         val total = SessionBundle.size(dir)
         open(uri).use { SessionBundle.write(store, dir, trackOf(id), it, progress(total)) }
         "Saved"
