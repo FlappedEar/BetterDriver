@@ -189,7 +189,7 @@ data class CornerTakeaway(
  * The drive's corners in track order, and the [lessons] that matter most: incidents on more than one lap
  * first ([MaximumIncidentLessons]), then the most time.
  */
-data class DriveTakeaways(val corners: List<CornerTakeaway>) {
+data class DriveTakeaways(val corners: List<CornerTakeaway>, val identityRevision: Int? = null) {
     val lessons: List<CornerTakeaway>
         get() {
             val incidents = corners.filter { it.lesson == TakeawayLesson.NoIncidents && it.repeatedIncidents }
@@ -229,7 +229,8 @@ fun driveTakeaways(analysis: SessionAnalysis): DriveTakeaways? {
         val values = passes.mapNotNull { p -> analysis.passValues(c.id, p.lapIndex)?.let { p.lapIndex to it } }.toMap()
         cornerTakeaway(c.id, c.name, passes, values, provenance)
     }
-    return DriveTakeaways(made).takeIf { made.isNotEmpty() }
+    val revision = analysis.identity?.number?.takeIf { analysis.identified }
+    return DriveTakeaways(made, revision).takeIf { made.isNotEmpty() }
 }
 
 /**

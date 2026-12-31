@@ -221,6 +221,7 @@ object CoachEvents {
         cue.zoneMeters?.let { append(" zone_m=").append(fixed(it, 1)) }
         cue.turn?.let { append(" turn=").append(it) }
         cue.cornerId?.let { append(" corner_id=").append(it) }
+        cue.identityRevision?.let { append(" corner_rev=").append(it) }
         if (cue.kind == CueKind.Corner) append(" conf=").append(cue.confidence.name)
         if (cue.doubts.isNotEmpty()) append(" why=").append(cue.doubts.joinToString(",") { it.code })
         // A build before FBBD-532 knows no OwnWay and would drop the cue: to it, the cue worked.
@@ -312,6 +313,7 @@ object CoachEvents {
             zoneMeters = fields["zone_m"]?.toDouble(),
             turn = fields["turn"]?.toInt(),
             cornerId = fields["corner_id"],
+            identityRevision = fields["corner_rev"]?.toInt(),
             // Cues logged before FBBD-177 were all said with their numbers.
             confidence = Confidence.parse(fields["conf"]) ?: Confidence.HIGH,
             doubts = fields["why"]?.split(',')?.filter { it.isNotEmpty() }.orEmpty()

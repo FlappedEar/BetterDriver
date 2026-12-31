@@ -100,7 +100,10 @@ data class CueReview(val cues: List<ReviewedCue>, val problems: Int) {
          * number before it, not to any cue with that number. A cue that was not said (too late or no
          * voice) ends its number too, so its result is dropped; coach errors are not counted as cues.
          */
-        fun of(events: List<RecorderEvent>): CueReview {
+        fun of(events: List<RecorderEvent>): CueReview = paired(events) { _, _ -> }
+
+        /** Expose the paired result's actual clock time without another search by sequence or value. */
+        internal fun paired(events: List<RecorderEvent>, matched: (ReviewedCue, Long) -> Unit): CueReview {
             val cues = mutableListOf<ReviewedCue>()
             val latest = HashMap<Int, Int>()
             var unsaid = 0
@@ -116,6 +119,7 @@ data class CueReview(val cues: List<ReviewedCue>, val problems: Int) {
                     CoachEvents.RESULT -> CoachEvents.parseResult(e.text)?.let { r ->
                         val i = latest.remove(r.seq) ?: return@let
                         cues[i] = cues[i].copy(result = r)
+                        matched(cues[i], e.tMicros)
                     }
                     CoachEvents.PROBLEM -> unsaidSeq(e.text)?.let {
                         latest.remove(it)

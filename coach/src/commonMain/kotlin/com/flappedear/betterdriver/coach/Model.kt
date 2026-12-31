@@ -377,6 +377,8 @@ data class Cue(
      * theoretical best or a faster driver's lap; null for the own target.
      */
     val source: TargetSource? = null,
+    /** Revision of [cornerId] at the time of this cue. Absent in older recordings. */
+    val identityRevision: Int? = null,
 ) {
     /** What a corner cue asks for: its advice, and the second one when it has one. */
     val asked: List<Advice> get() = listOfNotNull(advice, also)
